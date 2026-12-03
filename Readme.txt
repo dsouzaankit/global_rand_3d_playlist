@@ -129,7 +129,8 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 
 
 # FLAT DLNA (orchestrator on playlist .avs — classic path; hybrid flat uses template AVS instead):
-#   Run-TranscodeOrchestrator.ps1 -> Run-TranscodeFfmpeg.ps1 per .avs
+#   P:\all_scripts\3d_playlist_local\Run-TranscodeOrchestrator.ps1 -> Run-TranscodeFfmpeg.ps1 per .avs
+#   (not in this repo; no rand flat batch)
 #   av1_qsv integer CFR (24/25/30/50/60); NTSC 29.97 tagged 30 via AssumeFPS (QSV rejects 29.97).
 #   Classic/Skybox flat slots: M:\m1_media\3d_fullsbs_trans\flat\3d_op_%02d_Full_SBS.mkv
 #   Hybrid multiplex slots:    M:\m1_media\3d_fullsbs_trans\hybrid\3d_op_%02d_Full_SBS.mkv (shared with fisheye route)
