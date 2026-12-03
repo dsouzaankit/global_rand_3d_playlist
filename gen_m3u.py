@@ -1,9 +1,18 @@
+import sys
 import os
 import time
 import shutil
 import math
 from pathlib import Path
 from pprint import pprint
+
+
+# fixes python script cwd error on double click!
+# Get the directory where the script is located
+script_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+# Change the current working directory to the script's directory
+os.chdir(script_dir)
+print("Current working directory changed to:", os.getcwd()) # For verification
 
 
 def move_media_files_recursive(source_dir, dest_dir):
@@ -46,70 +55,51 @@ move_media_files_recursive(source_directory, destination_directory)
 
 pref_substr = 'rand_combo.m'
 pref_substr_max_cnt = 30
-pref_substr_ctr = 0
-oldest_pref_substr_ts = math.inf
-oldest_pref_substr_idx = -1
-sort_tuples = []
-
 """
-Prioritizes newer rand_combo files till they hit max. count = pref_substr_max_cnt
-Non-rand_combo files + older rand_combo in surplus of count = pref_substr_max_cnt are sorted by recent timestamp
+Prioritizes the newest rand_combo files, up to pref_substr_max_cnt.
+Within the priority group and the rest (non-rand_combo + older rand_combo surplus),
+sort by modification time descending (newest first).
 """
-# Define the custom key function
-def sort_key(file_index, filename, folder_path):
-    global pref_substr_ctr
-    global oldest_pref_substr_ts
-    global oldest_pref_substr_idx
-    global sort_tuples
-    # print(pref_substr_ctr)
-    # print(file_index)
-    # print(filename)
-    # Priority check: False comes before True
-    is_not_priority = pref_substr not in filename
-    # Secondary sort key: The timestamp itself
-    file_ts = -1.00 * os.path.getmtime(os.path.join(folder_path, filename))
-    if not is_not_priority:
-        if file_ts * -1.00 < oldest_pref_substr_ts:
-            oldest_pref_substr_idx = file_index
-            oldest_pref_substr_ts = file_ts * -1.00
-        pref_substr_ctr += 1
-        # print(oldest_pref_substr_idx)
-        # print(len(sort_tuples))
-        if pref_substr_ctr > pref_substr_max_cnt:
-            sort_tuples[oldest_pref_substr_idx] = (True, oldest_pref_substr_ts)
-            pref_substr_ctr -= 1
-    final_priority = (is_not_priority, file_ts)
-    # print(final_priority)
-    sort_tuples.append(final_priority)
-    return final_priority
+def order_media_files(media_files, folder_path):
+    mtime = {f: os.path.getmtime(os.path.join(folder_path, f)) for f in media_files}
+    newest_first = sorted(media_files, key=lambda f: mtime[f], reverse=True)
+    priority = [f for f in newest_first if pref_substr in f][:pref_substr_max_cnt]
+    priority_set = set(priority)
+    rest = [f for f in newest_first if f not in priority_set]
+    return priority + rest
 
-def create_m3u_playlist(folder_path, output_filename=".\\playlist.m3u"):
+def create_playlists(folder_path, m3u_output_filename=".\\playlist.m3u", dpl_output_filename=".\\playlist_potplayer.dpl"):
     """
-    Creates an M3U playlist file for all media files in a given folder.
+    Creates both M3U and PotPlayer DPL playlist files for all media files in a given folder.
+    Order: up to pref_substr_max_cnt newest rand_combo first, then the rest (both newest first).
     """
     media_files = [f for f in os.listdir(folder_path) if f.endswith(('.avs'))]
-    # pprint([x for x in media_files if pref_substr in x])
-    # Sort the list using the modification time as the key and reverse=True for descending order
-    # media_files.sort(key=lambda f: sort_key), reverse=True)
-    # media_file_idxs = sorted(enumerate(media_files)
-    #                      , key=lambda enum_tuple: sort_key(enum_tuple[0], enum_tuple[1], folder_path=folder_path)
-    #                      , reverse=False)
-    for fidx, fn in enumerate(media_files):
-        sort_key(fidx, fn, folder_path)
-    media_files_sorted_zipped = sorted(zip(media_files, sort_tuples)
-                         , key=lambda fln_sort_tpl: (fln_sort_tpl[1][0], fln_sort_tpl[1][1]), reverse=False)
-    # pprint([x for x in media_files_sorted_zipped if pref_substr in x[0]])
-    media_files, _ = zip(*media_files_sorted_zipped)
+    if media_files == []:
+        print(f"No avs files found in {folder_path}. Exiting!")
+        return
+    media_files = order_media_files(media_files, folder_path)
     pprint(media_files)
-    with open(output_filename, 'w', encoding='utf-8') as f:
+    # Write M3U (kept for orchestrator/other tooling)
+    with open(m3u_output_filename, 'w', encoding='utf-8') as f:
         f.write("#EXTM3U\n")
         for media_file in media_files:
             # Use absolute path for robustness
             full_path = os.path.join(folder_path, media_file)
             # PotPlayer handles Windows paths correctly
             f.write(f"{full_path}\n")
-            
-    print(f"Created playlist file: {os.path.abspath(output_filename)}")
+    print(f"Created M3U playlist file: {os.path.abspath(m3u_output_filename)}")
 
-# create_m3u_playlist("P:\\all_scripts\\global_rand_3d_playlist\\avs")
-create_m3u_playlist(".\\avs")
+    # Write PotPlayer DPL separately for direct PotPlayer loading
+    with open(dpl_output_filename, 'w', encoding='utf-8') as f:
+        f.write("DAUMPLAYLIST\n")
+        f.write("playname=\n")
+        f.write("topindex=0\n")
+        f.write("saveplaypos=1\n")
+        for idx, media_file in enumerate(media_files, start=1):
+            full_path = os.path.join(folder_path, media_file)
+            f.write(f"{idx}*file*{full_path}\n")
+            f.write(f"{idx}*title*{media_file}\n")
+    print(f"Created PotPlayer DPL playlist file: {os.path.abspath(dpl_output_filename)}")
+
+# create_playlists("F:\\all_scripts\\global_rand_3d_playlist\\avs")
+create_playlists(".\\avs")

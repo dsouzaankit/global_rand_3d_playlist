@@ -56,7 +56,8 @@ cd P:\all_scripts\global_rand_3d_playlist
 
 # 3.
 # moves new avs files from 'C:\ProgramData\StreamTo3D\...' to .\avs (creates .\avs if missing)
-# sorts avs file list by latest timestamp (prioritizing 'rand_combo' till custom max count) + appends to playlist.m3u
+# sorts avs file list newest first (newest 'rand_combo' first, up to custom max count 30)
+#   + writes playlist.m3u and playlist_potplayer.dpl (PotPlayer, remembers play position)
 P:\all_scripts\global_rand_3d_playlist\gen_m3u.py
 
 # 4.
