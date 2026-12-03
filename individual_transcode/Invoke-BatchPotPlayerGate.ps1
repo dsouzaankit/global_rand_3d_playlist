@@ -422,12 +422,15 @@ function Get-BatchAdjustedDplSeekMs {
 }
 
 function Get-BatchFfprobeExePath {
-    $candidates = @(
-        'C:\Program Files\StreamTo3D\tools\FFmpeg\ffmpeg-8.0.1-essentials_build\bin\ffprobe.exe',
-        'C:\Program Files\ffmpeg\bin\ffprobe.exe'
-    )
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath $c) { return $c }
+    if (Get-Command Sync-ProcessPathFromUserAndMachine -ErrorAction SilentlyContinue) {
+        Sync-ProcessPathFromUserAndMachine
+    }
+    if (Get-Command Resolve-FfmpegExecutable -ErrorAction SilentlyContinue) {
+        $ffmpegExe = Resolve-FfmpegExecutable -Ffmpeg 'ffmpeg'
+        if (-not [string]::IsNullOrWhiteSpace($ffmpegExe)) {
+            $sibling = Join-Path ([System.IO.Path]::GetDirectoryName($ffmpegExe)) 'ffprobe.exe'
+            if (Test-Path -LiteralPath $sibling -PathType Leaf) { return $sibling }
+        }
     }
     $cmd = Get-Command ffprobe -ErrorAction SilentlyContinue
     if ($null -ne $cmd) { return $cmd.Source }
@@ -1239,12 +1242,14 @@ function Resolve-CompanionBinaryFolder {
     if (-not [string]::IsNullOrWhiteSpace($PlaylistLocal)) {
         [void]$candidates.Add([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($PlaylistLocal, 'AutoHotkey')))
     }
-    foreach ($c in @(
-        'P:\all_scripts\AutoHotkey',
-        'D:\all_scripts\AutoHotkey'
-    )) {
-        [void]$candidates.Add($c)
+    # <scripts root>\AutoHotkey on any drive (ALL_SCRIPTS_ROOT / pointer / <X>:\all_scripts), then legacy P:.
+    $allScriptsResolver = Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1'
+    if (Test-Path -LiteralPath $allScriptsResolver -PathType Leaf) {
+        . $allScriptsResolver
+        $ahk = Get-AllScriptsPath -RelativePath 'AutoHotkey' -StartPath $PlaylistLocal
+        if ($ahk) { [void]$candidates.Add($ahk) }
     }
+    [void]$candidates.Add('P:\all_scripts\AutoHotkey')
     $seen = @{}
     foreach ($c in $candidates) {
         if ([string]::IsNullOrWhiteSpace($c) -or $seen.ContainsKey($c)) { continue }
@@ -1323,7 +1328,7 @@ function Invoke-BatchPotPlayerDplGate {
         [switch] $DryRun,
         [switch] $Skip,
         [string] $PotPlayerExePath = '',
-        [string] $CompanionBinaryFolder = 'P:\all_scripts\AutoHotkey',
+        [string] $CompanionBinaryFolder = '',
         [switch] $SkipCompanionBinaries
     )
     if ($Skip) {

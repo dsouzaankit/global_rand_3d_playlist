@@ -19,12 +19,22 @@ param(
     [string] $PrepareWaitMode = 'Poll',
     [int] $PrepareHeartbeatSec = 0,
     [int] $PrepareHeartbeatDivisor = 5,
+    # Area around each fisheye circle in fisheye segments: black (default) | green | red | blue.
+    # A key color lets the Quest XR page (chroma key, Enter AR) show passthrough there.
+    # '' = $env:FISHEYE_BACKGROUND_COLOR (setx for a persistent default), else black.
+    [ValidateSet('', 'black', 'green', 'red', 'blue')]
+    [string] $FisheyeBackgroundColor = '',
     [switch] $NoBatchLog,
     [switch] $DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch { }
+
+# Children (prepare, v360 mezzanine, pass-2, Quest XR page) read the env var (Resolve-FisheyeBackgroundColor.ps1).
+if (-not [string]::IsNullOrWhiteSpace($FisheyeBackgroundColor)) { $env:FISHEYE_BACKGROUND_COLOR = $FisheyeBackgroundColor.ToLowerInvariant() }
+$fisheyeBgNote = if ([string]::IsNullOrWhiteSpace($env:FISHEYE_BACKGROUND_COLOR)) { 'black (default)' } else { $env:FISHEYE_BACKGROUND_COLOR }
+Write-Host "Fisheye background: $fisheyeBgNote (-FisheyeBackgroundColor black|green|red|blue)"
 
 $scriptDir = if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
     [System.IO.Path]::GetFullPath($PSScriptRoot)
@@ -45,6 +55,9 @@ if (-not (Test-Path -LiteralPath $randPathsScript -PathType Leaf)) {
 $playlistLocal = $projectRoot
 $mediaRoot = $projectRoot
 $syncSource = Get-RandTranscodeSyncSource
+# Synced helpers (Quest session, XR page, Skybox_vr_pc, hybrid_workflow.json) look here for quest_tools / py_venv1.
+$allScriptsRoot = Get-RandAllScriptsRoot -ProjectRoot $projectRoot
+if ($allScriptsRoot) { $env:ALL_SCRIPTS_ROOT = $allScriptsRoot }
 
 # Ensure Skybox DLNA root (dummy subst M: + AppData store) before any Join-Path on M:\... (pwsh validates drive letters).
 $leafEarly = Join-Path $syncSource 'individual_transcode\Invoke-LeafFfmpegControl.ps1'
@@ -688,7 +701,30 @@ Write-Host "Flat transcode:  $flatTranscodeScript"
 Write-Host "As-is copy:      $asisCopyScript"
 Write-Host "Hybrid route:    $hybridRouteScript"
 Write-Host "PotPlayer DPL:   $($playlistBundle.DplPath)"
-Write-Host "Flow:            PotPlayer start clip + DPL playtime -> per-clip asis|flat|fisheye route"
+Write-Host "Flow:            PotPlayer start clip + DPL playtime -> per-clip asis / flat / fisheye (hybrid_workflow.json)"
+if (Get-Command Get-HybridWorkflowConfig -ErrorAction SilentlyContinue) {
+    $hybridCfg = Get-HybridWorkflowConfig -MediaRoot $mediaRoot -ForceReload
+    Write-Host ("Route config:    {0}" -f $hybridCfg.Source)
+    Write-Host ("  asis when:     ref px > {0}; already-3D name; suffix {1}" -f $hybridCfg.AsisAboveReferencePx, $hybridCfg.AsisSegmentSuffix)
+    Write-Host ("  flat when:     <{0} kbps non-hevc/av1 or <{1} kbps hevc/av1; else fisheye" -f `
+        $hybridCfg.FlatNonHevcAv1MaxKbps, $hybridCfg.FlatHevcAv1MaxKbps)
+    Write-Host ("  bitrate miss:  default {0}" -f $hybridCfg.DefaultKindWhenBitrateUnknown)
+}
+Write-Host 'Minute segment bitrate: latest PC -> Quest test per encode (Quest control page), else ~30 Mbps default'
+
+# As-is DLNA suffix: hybrid_workflow.json asisSegmentSuffix, else the filename rule, else LR_180.
+function Get-RandHybridAsIsSuffix {
+    param([string] $FileName, [string] $FullPath)
+    $s = ''
+    if (Get-Command Get-HybridWorkflowConfig -ErrorAction SilentlyContinue) {
+        $s = [string](Get-HybridWorkflowConfig -MediaRoot $mediaRoot).AsisSegmentSuffix
+    }
+    if ([string]::IsNullOrWhiteSpace($s) -and (Get-Command Get-AsIsDlnaSegmentSuffix -ErrorAction SilentlyContinue)) {
+        $s = Get-AsIsDlnaSegmentSuffix -FileName $FileName -FullPath $FullPath
+    }
+    if ([string]::IsNullOrWhiteSpace($s)) { $s = 'LR_180' }
+    return $s
+}
 if ($SkipPotPlayerSeek) {
     Write-Host 'DPL playtime:    ignored (-SkipPotPlayerSeek); first clip starts at 0s'
 } else {
@@ -823,6 +859,18 @@ try {
     }
 
     Write-Host "Batch queue: $($mediaLines.Count) clip(s) to process."
+    # Quest: proximity sensor off + Quest control page / XR page on the headset (its End session button
+    # presses Enter in this window and cleans up the Quest). Synced from 3d_playlist_local; uses
+    # <scripts root>\quest_tools. PLAYLIST_QUEST_SESSION=0 skips.
+    if (-not $DryRun) {
+        $questSessionScript = Join-Path $playlistLocal 'individual_transcode\Start-PlaylistQuestSession.ps1'
+        if (Test-Path -LiteralPath $questSessionScript -PathType Leaf) {
+            # -DeadlineUtc (XR page countdown) only if that copy has it.
+            $qsArgs = @{ WorkflowPid = $PID; WorkflowName = 'hybrid' }
+            try { if ((Get-Command -Name $questSessionScript -ErrorAction Stop).Parameters.ContainsKey('DeadlineUtc')) { $qsArgs.DeadlineUtc = [string]$batchDeadlineUtcIso } } catch {}
+            try { & $questSessionScript @qsArgs } catch { Write-Warning "Quest session: $($_.Exception.Message)" }
+        }
+    }
     Write-Host "Batch control window pid=$PID - Space=pause/resume leaf export; Enter=cancel clip/batch."
     Write-Host ''
 
@@ -842,18 +890,18 @@ try {
                 continue
             }
             if (Test-SkipStreamTo3DMediaName -FileName $baseName -FullPath $mediaFull) {
-                $asisSuffix = if (Get-Command Get-AsIsDlnaSegmentSuffix -ErrorAction SilentlyContinue) {
-                    Get-AsIsDlnaSegmentSuffix -FileName $baseName -FullPath $mediaFull
-                } else { 'LR_180' }
+                $asisSuffix = Get-RandHybridAsIsSuffix -FileName $baseName -FullPath $mediaFull
                 Write-Host ("[DryRun][AsIs] suffix={0} :: already-3D stream copy -> hybrid" -f $asisSuffix)
                 Write-Host "  media: $mediaFull"
                 Write-Host ("  DLNA:  {0}\3d_op_%02d_{1}.mkv (-c copy -re)" -f $hybridSegmentOutDir, $asisSuffix)
             } else {
-                $route = Resolve-HybridWorkflowRoute -MediaFullPath $mediaFull
+                $route = Resolve-HybridWorkflowRoute -MediaFullPath $mediaFull -MediaRoot $mediaRoot
                 Write-Host ("[DryRun][Clip] route={0} suffix={1} :: {2}" -f $route.Kind, $route.Suffix, $route.Reason)
                 Write-Host "  media: $mediaFull"
-                Write-Host ("  DLNA:  {0}\3d_op_%02d_{1}.mkv (keep latest 2)" -f $hybridSegmentOutDir, $route.Suffix)
-                if ($route.Kind -eq 'fisheye') {
+                Write-Host ("  DLNA:  {0}\3d_op_%02d_{1}.mkv" -f $hybridSegmentOutDir, $route.Suffix)
+                if ($route.Kind -eq 'asis') {
+                    Write-Host ("  asis (ref > {0}): Run-SegmentCopyAsIs (-c copy -re) -> ...\hybrid\" -f $route.AsisAboveReferencePx)
+                } elseif ($route.Kind -eq 'fisheye') {
                     $avs = Join-Path $fisheyeAvsDir (Get-FisheyeTempAvsFileName -MediaFullPath $mediaFull)
                     $frag = Get-FisheyeMezzaninePath -MediaFullPath $mediaFull
                     Write-Host '  fisheye prepare -AutoChaseTranscode -ChaseSync -SegmentNameSuffix LR_180_FISHEYE -> ...\hybrid\'
@@ -920,12 +968,10 @@ try {
             $routeReason = ''
             if ($isAsIs3d) {
                 $routeKind = 'asis'
-                $routeSuffix = if (Get-Command Get-AsIsDlnaSegmentSuffix -ErrorAction SilentlyContinue) {
-                    Get-AsIsDlnaSegmentSuffix -FileName $baseName -FullPath $mediaFull
-                } else { 'LR_180' }
+                $routeSuffix = Get-RandHybridAsIsSuffix -FileName $baseName -FullPath $mediaFull
                 $routeReason = 'already-3D source -> stream-copy minute segments'
             } else {
-                $route = Resolve-HybridWorkflowRoute -MediaFullPath $mediaFull
+                $route = Resolve-HybridWorkflowRoute -MediaFullPath $mediaFull -MediaRoot $mediaRoot
                 $routeKind = $route.Kind
                 $routeSuffix = $route.Suffix
                 $routeReason = $route.Reason

@@ -10,6 +10,22 @@ function Get-RandTranscodeSyncSource {
     return 'P:\all_scripts\3d_playlist_local'
 }
 
+function Get-RandAllScriptsRoot {
+    # Folder holding 3d_playlist_local\, quest_tools\, py_venv1\ (the synced Quest / XR / Skybox helpers
+    # read it as ALL_SCRIPTS_ROOT). Parent of this project when it has 3d_playlist_local, else P:\all_scripts.
+    param([string] $ProjectRoot = '')
+    $cands = @()
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) { $cands += (Split-Path -Parent ([System.IO.Path]::GetFullPath($ProjectRoot))) }
+    $cands += 'P:\all_scripts'
+    foreach ($c in $cands) {
+        if ([string]::IsNullOrWhiteSpace($c)) { continue }
+        if (Test-Path -LiteralPath (Join-Path $c '3d_playlist_local\individual_transcode') -PathType Container) {
+            return [System.IO.Path]::GetFullPath($c).TrimEnd('\')
+        }
+    }
+    return $null
+}
+
 function Get-RandSharedAutoHotkeySource {
     foreach ($path in @(
         'P:\all_scripts\AutoHotkey'

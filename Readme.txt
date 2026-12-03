@@ -73,7 +73,9 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #     (purge skips if .\avs is missing; hybrid recreates it on first flat AVS write)
 #   Fixed 2d_media_paths.txt queue (no live media_files watcher).
 #   av1_qsv integer CFR (flat + fisheye routes): 24/25/30/50/60; NTSC 29.97 tagged 30 via AssumeFPS.
-#   Per clip probes format/stream bitrate + v:0 codec_name (Resolve-HybridWorkflowRoute.ps1):
+#   Per clip probes resolution + format/stream bitrate + v:0 codec_name (Resolve-HybridWorkflowRoute.ps1),
+#     thresholds from .\hybrid_workflow.json (else 3d_playlist_local's copy, else built-in defaults):
+#     asis when: reference px > asisAboveReferencePx (default 2048 = over 2K) -> stream copy
 #     flat when: (<4 Mbps AND not hevc/av1) OR (<2 Mbps AND hevc/av1); otherwise fisheye
 #   Per clip: if already-3D (Test-Skip3dFormattedMediaName / Test-RandSkipStreamTo3DMediaName)
 #     -> Run-SegmentCopyAsIs (-c copy -re) into ...\hybrid\ (Get-AsIsDlnaSegmentSuffix). As-is remux
@@ -131,6 +133,28 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #   Classic/Skybox flat slots: M:\m1_media\3d_fullsbs_trans\flat\3d_op_%02d_Full_SBS.mkv
 #   Hybrid multiplex slots:    M:\m1_media\3d_fullsbs_trans\hybrid\3d_op_%02d_Full_SBS.mkv (shared with fisheye route)
 #   -segment_time 60 -segment_wrap 2 (one invocation per clip; no chase alternation)
+
+# =============================================================================
+# QUEST session (hybrid + fisheye rand batches; synced from 3d_playlist_local, uses quest_tools)
+# =============================================================================
+#   After the queue is built (not with -DryRun) both rand batches call
+#   individual_transcode\Start-PlaylistQuestSession.ps1 -WorkflowPid <batch window> -WorkflowName hybrid|fisheye.
+#   Needs P:\all_scripts\quest_tools (or QUEST_TOOLS_REPO) and pwsh 7; missing either only prints a line.
+#   The batch sets ALL_SCRIPTS_ROOT (parent of this folder when it holds 3d_playlist_local, else
+#   P:\all_scripts) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
+#   What it does (details: individual_transcode\quest\README.md and the quest_tools README):
+#     - Quest proximity sensor off while the batch runs; Quest control page opened in Quest Browser
+#       (PC sign-in link printed in the console). End session presses Enter in this window and
+#       cleans up the Quest (tabs, history, sensor on, Wi-Fi off).
+#     - XR player page served from this PC (xr\serve_xr_page.py, port 18768) playing the DLNA minute
+#       segments; batch-timeout countdown (-BatchTimeoutSec), stall nudge, loops the previous run's
+#       segments until this run writes one; playback recorded in quest_tools' media activity file.
+#     - PC locks when the XR page enters VR / AR, or when the headset moves after a URL push.
+#     - Every encode reads the latest PC -> Quest LAN test from the control page:
+#       DLNA bitrate = 80% of measured Mbps (5..80 M; av1_qsv CBR goes blocky near 100M), else ~30M.
+#   Off: $env:PLAYLIST_QUEST_SESSION = '0' (or "session": false in individual_transcode\quest\playlist-quest.json).
+#   -FisheyeBackgroundColor black|green|red|blue (or $env:FISHEYE_BACKGROUND_COLOR): area around
+#     the fisheye circle; a key color lets the XR page's chroma key (Enter AR) show passthrough.
 
 Notes:
 .\avs is not a required empty fixture: hybrid/gen_m3u recreate it when writing; fisheye-only does not need the project folder.

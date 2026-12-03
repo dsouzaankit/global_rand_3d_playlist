@@ -122,10 +122,23 @@
 .PARAMETER FisheyeSharpen
   Optional luma unsharp on each flat half before v360 (0 = off). Default off for speed; try 0.35 on soft sources.
 
+.PARAMETER FisheyeBackgroundColor
+  -Fisheye: area around each eye's fisheye circle. black (default) | green | red | blue (pure key colors for a
+  chroma-key player over passthrough, e.g. the Quest XR page). '' = $env:FISHEYE_BACKGROUND_COLOR, else black.
+  See Resolve-FisheyeBackgroundColor.ps1.
+
 .PARAMETER SegmentVideoBitrateMbps
   Flat / fisheye pass-2 segment encode CBR (av1_qsv). Default 0 = auto:
-  LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS env, then lan_throughput / lan_recommended_segment_bitrate.json
-  sidecars on L:\pcld_ios_media (from Measure-LoopSegmentsLanThroughput.ps1), else 30M.
+  LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS env, then the PC -> Quest LAN test the Quest control page
+  runs at workflow start (%TEMP%\loopsegments-quest-lan-throughput.json, 80% of measured, 5-80, under
+  12 h old; Get-QuestLanSegmentBitrate.ps1), then -SegmentVideoBitrateFallbackMbps (the hybrid batch's
+  own sidecar result), then lan_throughput / lan_recommended_segment_bitrate.json sidecars on
+  L:\pcld_ios_media (from Measure-LoopSegmentsLanThroughput.ps1), else 30M. Resolved on every run, so a
+  fisheye chase round (~1 min) picks up a PC -> Quest test made after the clip started.
+
+.PARAMETER SegmentVideoBitrateFallbackMbps
+  Used only when there is no explicit value, no LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS and no recent
+  PC -> Quest result (run_batch_vr_hybrid.ps1 passes its media-folder / phone sidecar result here).
 
 .PARAMETER OrchestratorPid
   Optional parent orchestrator PID. When provided (with OrchestratorStartTimeUtc), this script monitors parent liveness
@@ -142,6 +155,8 @@
   Optional Skybox token(s) inserted before .mkv in the minute-segment pattern
   (e.g. LR_180_FISHEYE -> 3d_op_%02d_LR_180_FISHEYE.mkv, Full_SBS -> 3d_op_%02d_Full_SBS.mkv).
   Empty keeps legacy 3d_op_%02d.mkv. See https://skybox.xyz/support/How-to-Adjust-2D&3D&VR-Video-Formats
+  -ContextMenu with an empty suffix defaults to Full_SBS. Non-.avs context-menu inputs are wrapped through
+  StreamTo3D.fisheye_temp.template.avs (StackHorizontal SBS) before ffmpeg.
 #>
 [CmdletBinding()]
 param(
@@ -170,7 +185,9 @@ param(
     [ValidateSet('veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow')]
     [string] $FisheyeQsvPreset = 'fast',
     [double] $FisheyeSharpen = 0,
+    [string] $FisheyeBackgroundColor = '',
     [int] $SegmentVideoBitrateMbps = 0,
+    [int] $SegmentVideoBitrateFallbackMbps = 0,
     [int] $OrchestratorPid = 0,
     [string] $OrchestratorStartTimeUtc = '',
 
@@ -182,12 +199,28 @@ param(
     [int] $DlnaSegmentStartNumber = 0,
 
     [string] $SegmentNameSuffix = '',
+    [switch] $AllowEnterCancel,
 
     [int] $TranscodeTimeoutSec = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $script:ExitCodeTimeout = 124
+# & from prepare chase shares this runspace — never Environment.Exit there (kills prepare after round 1).
+$script:TranscodeNestedInProcess = ($MyInvocation.CommandOrigin -eq 'Internal') `
+    -or ($MyInvocation.InvocationName -eq '&') `
+    -or ($MyInvocation.InvocationName -eq '.')
+function Exit-RunTranscodeFfmpeg {
+    param([Parameter(Mandatory = $true)][int] $Code)
+    if ($script:TranscodeNestedInProcess) {
+        return [int]$Code
+    }
+    try {
+        [Environment]::Exit([int]$Code)
+    } catch {
+        exit $Code
+    }
+}
 if ($TranscodeTimeoutSec -gt 0) {
     $script:TranscodeTimeoutSeconds = $TranscodeTimeoutSec
 } elseif ($TranscodeTimeoutSec -lt 0) {
@@ -214,9 +247,27 @@ $leafFfmpegControlScript = Join-Path $thisScriptDir 'Invoke-LeafFfmpegControl.ps
 if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
     . $leafFfmpegControlScript
 }
+. (Join-Path $thisScriptDir 'Resolve-FisheyeBackgroundColor.ps1')
+$hybridRouteScript = Join-Path $thisScriptDir 'Resolve-HybridWorkflowRoute.ps1'
+if (Test-Path -LiteralPath $hybridRouteScript -PathType Leaf) {
+    . $hybridRouteScript
+}
+$script:TranscodeAllowEnterCancel = $AllowEnterCancel.IsPresent -or $ContextMenu.IsPresent
+$script:TranscodeEnterCancelled = $false
+if ($ContextMenu.IsPresent -and [string]::IsNullOrWhiteSpace($SegmentNameSuffix)) {
+    $SegmentNameSuffix = if (Get-Command Get-DlnaSegmentNameSuffix -ErrorAction SilentlyContinue) {
+        Get-DlnaSegmentNameSuffix -Kind flat
+    } else {
+        'Full_SBS'
+    }
+}
 # Recreate dummy M:\m1_media\3d_fullsbs_trans (Skybox DLNA path) via %AppData% junction+subst.
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
-    [void](Ensure-DlnaSegmentRoot -Force)
+    if ($SkipOrchestrator.IsPresent -or $OrchestratorPid -gt 0) {
+        [void](Ensure-DlnaSegmentRoot -Force -SkipSkyboxClient)
+    } else {
+        [void](Ensure-DlnaSegmentRoot -Force)
+    }
 }
 if (Get-Command Convert-DlnaPlaceholderSharePath -ErrorAction SilentlyContinue) {
     $OutputDirectory = Convert-DlnaPlaceholderSharePath -Path $OutputDirectory
@@ -372,7 +423,8 @@ function Get-FisheyeSbsFilterComplex {
         [double] $OutputVFov,
         [string] $Interp = 'cube',
         [double] $SharpenAmount = 0,
-        [string] $ScaleFlags = 'bicubic'
+        [string] $ScaleFlags = 'bicubic',
+        [string] $BackgroundColor = 'black'
     )
     if ($EyeSize -lt 256 -or ($EyeSize % 2) -ne 0) {
         throw "FisheyeEyeSize must be an even integer >= 256 (got $EyeSize)."
@@ -385,7 +437,7 @@ function Get-FisheyeSbsFilterComplex {
     $v360 = "v360=input=flat:output=fisheye:ih_fov=${ih}:iv_fov=${iv}:h_fov=${oh}:v_fov=${ov}:w=${EyeSize}:h=${EyeSize}:interp=${Interp}:alpha_mask=1,format=yuva420p"
     $flatChain = Get-FisheyeFlatPreV360Chain -EyeSize $EyeSize -PerEyeW $PerEyeW -PerEyeH $PerEyeH `
         -SharpenAmount $SharpenAmount -V360Filter $v360 -ScaleFlags $ScaleFlags
-    return "color=c=black:s=${EyeSize}x${EyeSize}[bgl];color=c=black:s=${EyeSize}x${EyeSize}[bgr];" +
+    return "color=c=${BackgroundColor}:s=${EyeSize}x${EyeSize}[bgl];color=c=${BackgroundColor}:s=${EyeSize}x${EyeSize}[bgr];" +
         "[0:v]crop=iw/2:ih:0:0[lflat];[0:v]crop=iw/2:ih:iw/2:0[rflat];" +
         "[lflat]${flatChain}[fgl];[bgl][fgl]overlay=shortest=1[lout];" +
         "[rflat]${flatChain}[fgr];[bgr][fgr]overlay=shortest=1[rout];" +
@@ -481,7 +533,7 @@ function Get-FisheyeVideoBitrateMbps {
 }
 
 function Resolve-SegmentVideoBitrateMbps {
-    param([int] $ExplicitMbps = 0)
+    param([int] $ExplicitMbps = 0, [int] $FallbackMbps = 0)
     if ($ExplicitMbps -gt 0) { return $ExplicitMbps }
 
     $envRaw = [string]$env:LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS
@@ -491,6 +543,22 @@ function Resolve-SegmentVideoBitrateMbps {
             Write-Host ("DLNA segment bitrate: {0}M from LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS" -f $fromEnv)
             return $fromEnv
         }
+    }
+
+    # PC -> Quest (the link DLNA segments travel), measured by the Quest control page.
+    $questHelper = Join-Path $PSScriptRoot 'Get-QuestLanSegmentBitrate.ps1'
+    if (Test-Path -LiteralPath $questHelper -PathType Leaf) {
+        . $questHelper
+        $q = Get-QuestLanSegmentBitrateMbps
+        if ($q) {
+            Write-Host ("DLNA segment bitrate: {0}M from {1}" -f $q.Mbps, $q.Source)
+            return $q.Mbps
+        }
+    }
+
+    if ($FallbackMbps -gt 0) {
+        Write-Host ("DLNA segment bitrate: {0}M (batch fallback: no recent PC -> Quest test)" -f $FallbackMbps)
+        return $FallbackMbps
     }
 
     $sidecarCandidates = @(
@@ -810,37 +878,45 @@ function Test-InvokedFromExplorerShell {
 function Find-OrchestratorPlaylistBundle {
     param(
         [string] $AvsFullPath,
-        [string] $TranscodeScriptFullPath
+        [string] $TranscodeScriptFullPath,
+        [string] $SourceMediaFullPath = '',
+        [string] $ClickedInputFullPath = ''
     )
-    $avsDir = [System.IO.Path]::GetFullPath([System.IO.Path]::GetDirectoryName($AvsFullPath))
-    $cur = $avsDir
-    for ($depth = 0; $depth -lt 12; $depth++) {
-        $orch = Join-Path $cur 'Run-TranscodeOrchestrator.ps1'
-        $pl = Join-Path $cur 'playlist.m3u'
-        if ((Test-Path -LiteralPath $orch) -and (Test-Path -LiteralPath $pl)) {
-            return @{
-                OrchestratorScript = [System.IO.Path]::GetFullPath($orch)
-                PlaylistFile       = [System.IO.Path]::GetFullPath($pl)
-                AvsFolder          = $avsDir
-            }
+    $starts = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @($SourceMediaFullPath, $ClickedInputFullPath, $AvsFullPath)) {
+        if ([string]::IsNullOrWhiteSpace($p)) { continue }
+        try {
+            $full = [System.IO.Path]::GetFullPath($p)
+        } catch {
+            continue
         }
-        $parent = [System.IO.Path]::GetDirectoryName($cur)
-        if ([string]::IsNullOrEmpty($parent) -or $parent -eq $cur) { break }
-        $cur = $parent
+        $dir = if (Test-Path -LiteralPath $full -PathType Leaf) {
+            [System.IO.Path]::GetDirectoryName($full)
+        } else {
+            $full
+        }
+        if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+        if ($starts -notcontains $dir) { [void]$starts.Add($dir) }
     }
-    $td = [System.IO.Path]::GetDirectoryName($TranscodeScriptFullPath)
-    $repoParent = [System.IO.Path]::GetDirectoryName($td)
-    $orchRepo = Join-Path $repoParent 'Run-TranscodeOrchestrator.ps1'
-    if (Test-Path -LiteralPath $orchRepo) {
-        $plSibling = Join-Path $repoParent 'playlist.m3u'
-        $plResolved = ''
-        if (Test-Path -LiteralPath $plSibling) {
-            $plResolved = [System.IO.Path]::GetFullPath($plSibling)
-        }
-        return @{
-            OrchestratorScript = [System.IO.Path]::GetFullPath($orchRepo)
-            PlaylistFile       = $plResolved
-            AvsFolder          = $avsDir
+    foreach ($start in $starts) {
+        $cur = $start
+        for ($depth = 0; $depth -lt 16; $depth++) {
+            $orch = Join-Path $cur 'Run-TranscodeOrchestrator.ps1'
+            $pl = Join-Path $cur 'playlist.m3u'
+            if ((Test-Path -LiteralPath $orch -PathType Leaf) -and (Test-Path -LiteralPath $pl -PathType Leaf)) {
+                $avsFolder = Join-Path $cur 'avs'
+                if (-not (Test-Path -LiteralPath $avsFolder -PathType Container)) {
+                    $avsFolder = $start
+                }
+                return @{
+                    OrchestratorScript = [System.IO.Path]::GetFullPath($orch)
+                    PlaylistFile       = [System.IO.Path]::GetFullPath($pl)
+                    AvsFolder          = [System.IO.Path]::GetFullPath($avsFolder)
+                }
+            }
+            $parent = [System.IO.Path]::GetDirectoryName($cur)
+            if ([string]::IsNullOrEmpty($parent) -or $parent -eq $cur) { break }
+            $cur = $parent
         }
     }
     return $null
@@ -1031,6 +1107,7 @@ $exitCode = 0
 $instanceMutex = $null
 $ownsMutex = $false
 $orchestratorFollowUp = $null
+$contextMenuHandedOffQuit = $false
 $transcriptActive = $false
 $failureLogCommandLine = $null
 $lockOwnerPath = $null
@@ -1076,13 +1153,13 @@ try {
             if ($remainingMs -le 0) {
                 Write-Warning "Transcode timeout reached while waiting for mutex: $InstanceMutexName"
                 $exitCode = $script:ExitCodeTimeout
-                return
+                return (Exit-RunTranscodeFfmpeg -Code $exitCode)
             }
             $acquired = $instanceMutex.WaitOne($remainingMs, $false)
             if (-not $acquired) {
                 Write-Warning "Timed out waiting for mutex after $($script:TranscodeTimeoutSeconds)s: $InstanceMutexName"
                 $exitCode = $script:ExitCodeTimeout
-                return
+                return (Exit-RunTranscodeFfmpeg -Code $exitCode)
             }
             $ownsMutex = $true
             if ($alreadyRunning) {
@@ -1166,7 +1243,7 @@ try {
             Write-TranscodeFailureAppendLog -ScriptDir ([System.IO.Path]::GetDirectoryName($thisScriptPath)) `
                 -InputPath '(no input path)' -Code $exitCode -FfmpegCommandLine $null
         }
-        return
+        return (Exit-RunTranscodeFfmpeg -Code $exitCode)
     }
 
     if (-not (Test-Path -LiteralPath $LiteralPath -PathType Leaf)) {
@@ -1176,7 +1253,7 @@ try {
             Write-TranscodeFailureAppendLog -ScriptDir ([System.IO.Path]::GetDirectoryName($thisScriptPath)) `
                 -InputPath $LiteralPath -Code $exitCode -FfmpegCommandLine $null
         }
-        return
+        return (Exit-RunTranscodeFfmpeg -Code $exitCode)
     }
 
     $fullInput = [System.IO.Path]::GetFullPath($LiteralPath)
@@ -1190,6 +1267,7 @@ try {
             }
         }
     }
+    $script:TranscodeEnterCancelled = $false
 
     if ($SsMsOverride -ge 0) {
         $ssMs = [int64]$SsMsOverride
@@ -1202,24 +1280,34 @@ try {
             }
         }
     }
+    if ($ContextMenu.IsPresent -and
+        -not $fullInput.EndsWith('.avs', [StringComparison]::OrdinalIgnoreCase) -and
+        (Get-Command Export-FlatPassthroughAvsFromTemplate -ErrorAction SilentlyContinue)) {
+        $avsRoot = if (Get-Command Get-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
+            Get-DlnaSegmentRoot
+        } else {
+            $OutputDirectory
+        }
+        $avsDir = Join-Path $avsRoot 'flat_temp_avs'
+        $safeStem = ([System.IO.Path]::GetFileNameWithoutExtension($fullInput) -replace '[\\/:*?"<>|]', '_')
+        $avsOut = Join-Path $avsDir ("StreamTo3D.flat_ctx.{0}.avs" -f $safeStem)
+        Write-Host "Context-menu Full-SBS wrap (template AVS): $avsOut"
+        $fullInput = Export-FlatPassthroughAvsFromTemplate -MediaFullPath $fullInput -AvsOutFullPath $avsOut
+    }
     $root = [System.IO.Path]::GetFullPath($OutputDirectory)
     if (-not (Test-Path -LiteralPath $root)) {
         New-Item -ItemType Directory -Path $root -Force | Out-Null
     }
 
-    $ffmpegExe = $Ffmpeg
-    if (-not [System.IO.Path]::IsPathRooted($ffmpegExe)) {
-        $cmdFfmpeg = Get-Command $ffmpegExe -ErrorAction SilentlyContinue
-        if (-not $cmdFfmpeg) {
-            Write-Error "ffmpeg not found: $Ffmpeg"
-            $exitCode = 1
-            if ($NoLogFile) {
-                Write-TranscodeFailureAppendLog -ScriptDir ([System.IO.Path]::GetDirectoryName($thisScriptPath)) `
-                    -InputPath $LiteralPath -Code $exitCode -FfmpegCommandLine $null
-            }
-            return
+    $ffmpegExe = Resolve-FfmpegExecutable -Ffmpeg $Ffmpeg
+    if (-not $ffmpegExe) {
+        Write-Error "ffmpeg not found: $Ffmpeg (add ffmpeg to User or Machine PATH so Explorer-launched scripts can see it)"
+        $exitCode = 1
+        if ($NoLogFile) {
+            Write-TranscodeFailureAppendLog -ScriptDir ([System.IO.Path]::GetDirectoryName($thisScriptPath)) `
+                -InputPath $LiteralPath -Code $exitCode -FfmpegCommandLine $null
         }
-        $ffmpegExe = $cmdFfmpeg.Source
+        return (Exit-RunTranscodeFfmpeg -Code $exitCode)
     }
 
     # Flat DLNA: always -readrate 1 (wrap-2 viewing pace). Fisheye pass-2: same. Height/bitrate logged only.
@@ -1343,7 +1431,7 @@ try {
     }
 
     $argList = @(
-        '-hide_banner', '-y',
+        '-hide_banner', '-y', '-nostdin',
         '-ss', $fmtSec
     )
     if ($useReInput) {
@@ -1358,6 +1446,7 @@ try {
         }
     }
     if ($useFisheyeSbs) {
+        $fisheyeBg = Resolve-FisheyeBackgroundColor -Name $FisheyeBackgroundColor
         $speedEyeCap = if ($FisheyeMaxEyeSize -ge 256) { $FisheyeMaxEyeSize } else { 0 }
         $fisheyeSettings = Resolve-FisheyeTranscodeSettings -AvsPath $fullInput -FfprobeExe $ffprobeExe `
             -RequestedEyeSize $FisheyeEyeSize -MaxEyeSize $speedEyeCap `
@@ -1367,7 +1456,9 @@ try {
             -PerEyeW $fisheyeSettings.PerEyeW -PerEyeH $fisheyeSettings.PerEyeH `
             -InputHFov $fisheyeSettings.InputHFov -InputVFov $fisheyeSettings.InputVFov `
             -OutputHFov $fisheyeSettings.OutputHFov -OutputVFov $fisheyeSettings.OutputVFov `
-            -Interp $FisheyeInterp -SharpenAmount $FisheyeSharpen -ScaleFlags $FisheyeScaleFlags
+            -Interp $FisheyeInterp -SharpenAmount $FisheyeSharpen -ScaleFlags $FisheyeScaleFlags `
+            -BackgroundColor $fisheyeBg.Ffmpeg
+        Write-Host ("Fisheye background: {0} ({1}, from {2})" -f $fisheyeBg.Name, $fisheyeBg.Css, $fisheyeBg.Source)
         if ($fisheyeSettings.SbsWidth -gt 0) {
             $preScaleNote = if ($fisheyeSettings.PerEyeW -gt $fisheyeSettings.EyeSize) {
                 "; pre-scale flat $($fisheyeSettings.PerEyeW)x$($fisheyeSettings.PerEyeH) before v360"
@@ -1409,8 +1500,31 @@ try {
             '-c:a', 'copy'
         ) + $segmentMuxerOutArgs + @($outPath)
     } else {
-    $segmentMbps = Resolve-SegmentVideoBitrateMbps -ExplicitMbps $SegmentVideoBitrateMbps
+    $segmentMbps = Resolve-SegmentVideoBitrateMbps -ExplicitMbps $SegmentVideoBitrateMbps -FallbackMbps $SegmentVideoBitrateFallbackMbps
+    # av1_qsv CBR at ~100M pads frames to the budget but codes them at a much worse QP (blocky /
+    # "hazy" output); <=95M is fine. Cap every source (explicit, env, LAN test, sidecars) at 80M.
+    if ($segmentMbps -gt 80) {
+        Write-Host "DLNA segment bitrate: ${segmentMbps}M capped to 80M (av1_qsv CBR degrades near 100M)"
+        $segmentMbps = 80
+    }
     Write-Host "DLNA segment encode: ${segmentMbps}M CBR av1_qsv (flat / fisheye pass-2 path)"
+    # Flat clips are one long ffmpeg run (fisheye pass-2 restarts every ~1 min anyway). Unless the
+    # bitrate is pinned (-SegmentVideoBitrateMbps / LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS), a new
+    # PC -> Quest result (>= 15% off) restarts it at the next segment boundary with the new bitrate:
+    # the segment list gives each finished segment's end time, the restart resumes there (-ss) with
+    # the next wrap slot (-segment_start_number), so playback continues without a gap.
+    $flatAdaptive = (-not $isFisheyeTempPass2) -and ($SegmentVideoBitrateMbps -le 0) -and
+        -not ([string]$env:LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS -match '^\s*\d+\s*$' -and [int]$env:LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS -gt 0)
+    $flatSegList = ''
+    if ($flatAdaptive) {
+        $questHelperFlat = Join-Path $PSScriptRoot 'Get-QuestLanSegmentBitrate.ps1'
+        if (Test-Path -LiteralPath $questHelperFlat -PathType Leaf) { . $questHelperFlat } else { $flatAdaptive = $false }
+    }
+    if ($flatAdaptive) {
+        $flatSegList = Join-Path $env:TEMP ('loopsegments-flat-seglist-{0}.csv' -f [guid]::NewGuid().ToString('N').Substring(0, 10))
+        $segmentMuxerOutArgs = @($segmentMuxerOutArgs) + @('-segment_list', $flatSegList, '-segment_list_type', 'csv')
+        Write-Host 'DLNA segment bitrate follows the PC -> Quest test: a new result (>= 15% off) restarts the export at the next segment boundary.'
+    }
     $segmentAudioArgs = if ($isFisheyeTempPass2) {
         @('-c:a', 'aac', '-b:a', '192k', '-ar', '48000')
     } else {
@@ -1443,7 +1557,7 @@ try {
     if ($DryRun) {
         Write-Host $commandLine
         $exitCode = 0
-        return
+        return (Exit-RunTranscodeFfmpeg -Code $exitCode)
     }
 
     $failureLogCommandLine = $commandLine
@@ -1462,7 +1576,9 @@ try {
         elseif ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' }
         else { $_ }
     }) -join ' '
+    $ffmpegStdInPath = Get-LeafFfmpegEmptyStdinPath
     $ffProc = Start-Process -FilePath $ffmpegExe -ArgumentList $ffArgLine -NoNewWindow -PassThru `
+        -RedirectStandardInput $ffmpegStdInPath `
         -RedirectStandardOutput $ffmpegStdOutLogPath -RedirectStandardError $ffmpegStdErrLogPath
     $workflowDeadlineAtUtc = [datetime]::MaxValue
     if (Get-Command Convert-TranscodeWorkflowDeadlineUtc -ErrorAction SilentlyContinue) {
@@ -1471,6 +1587,12 @@ try {
             $workflowDeadlineAtUtc = $parsedDeadline
         }
     }
+    $flatLastCheck = [DateTime]::UtcNow
+    $flatPendingMbps = 0
+    $flatPendingRows = 0
+    $flatRestarts = 0
+    $flatEarlierSec = 0.0
+    if (-not (Get-Variable -Name flatAdaptive -Scope 0 -ErrorAction SilentlyContinue)) { $flatAdaptive = $false; $flatSegList = '' }
     while ($true) {
         if ([DateTime]::UtcNow -ge $transcodeTimeoutAtUtc) {
             Write-Warning "Transcode timeout reached ($($script:TranscodeTimeoutSeconds)s). Stopping ffmpeg process tree..."
@@ -1496,7 +1618,19 @@ try {
         }
         if ($exited) { break }
         if (Get-Command Invoke-TranscodeConsoleKeyPoll -ErrorAction SilentlyContinue) {
-            [void](Invoke-TranscodeConsoleKeyPoll)
+            $enterCancel = $false
+            if ($script:TranscodeAllowEnterCancel) {
+                [void](Invoke-TranscodeConsoleKeyPoll -AllowEnterCancel -EnterCancel ([ref]$enterCancel))
+            } else {
+                [void](Invoke-TranscodeConsoleKeyPoll)
+            }
+            if ($enterCancel) {
+                Write-Warning 'Enter pressed; stopping ffmpeg process tree...'
+                Stop-ProcessTreeByPid -PidToKill $ffProc.Id
+                $script:TranscodeEnterCancelled = $true
+                $exitCode = 130
+                break
+            }
         }
         if (-not (Test-OrchestratorStillAlive -OrchProcessId $OrchestratorPid -ExpectedStartUtc $OrchestratorStartTimeUtc)) {
             $parentLost = $true
@@ -1504,8 +1638,70 @@ try {
             Stop-ProcessTreeByPid -PidToKill $ffProc.Id
             break
         }
+        if ($flatAdaptive) {
+            if (([DateTime]::UtcNow - $flatLastCheck).TotalSeconds -ge 5) {
+                $flatLastCheck = [DateTime]::UtcNow
+                $qNow = Get-QuestLanSegmentBitrateMbps
+                if ($qNow -and $segmentMbps -gt 0 -and [Math]::Abs([int]$qNow.Mbps - $segmentMbps) / [double]$segmentMbps -ge 0.15 -and [int]$qNow.Mbps -ne $flatPendingMbps) {
+                    $flatPendingMbps = [int]$qNow.Mbps
+                    $flatPendingRows = @(Get-Content -LiteralPath $flatSegList -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }).Count
+                    Write-Host ("[bitrate] PC -> Quest test changed {0}M -> {1}M: restarting the export at the next segment boundary..." -f $segmentMbps, $flatPendingMbps)
+                }
+            }
+            if ($flatPendingMbps -gt 0) {
+                $rows = @(Get-Content -LiteralPath $flatSegList -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
+                if ($rows.Count -gt $flatPendingRows) {
+                    # A segment just finished: resume exactly at its end, in the other wrap slot.
+                    $cols = @($rows[$rows.Count - 1] -split ',')
+                    $endSec = 0.0
+                    [void][double]::TryParse([string]$cols[$cols.Count - 1], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$endSec)
+                    $lastIdx = if ([string]$cols[0] -match '3d_op_(\d+)') { [int]$Matches[1] } else { -1 }
+                    Stop-ProcessTreeByPid -PidToKill $ffProc.Id
+                    try { [void]$ffProc.WaitForExit(10000) } catch {}
+                    if ($endSec -gt 0 -and $lastIdx -ge 0) {
+                        $flatEarlierSec += $endSec
+                        $ssSec += $endSec
+                        $fmtSec = $ssSec.ToString('0.######', [Globalization.CultureInfo]::InvariantCulture)
+                        $nextIdx = ($lastIdx + 1) % 2
+                        $segmentMbps = $flatPendingMbps
+                        $flatSegList = Join-Path $env:TEMP ('loopsegments-flat-seglist-{0}.csv' -f [guid]::NewGuid().ToString('N').Substring(0, 10))
+                        $newArgs = [System.Collections.Generic.List[string]]::new()
+                        for ($ai = 0; $ai -lt $argList.Count; $ai++) {
+                            $a = [string]$argList[$ai]
+                            if ($a -eq '-ss') { $newArgs.Add($a); $newArgs.Add($fmtSec); $ai++; continue }
+                            if ($a -eq '-b:v' -or $a -eq '-maxrate') { $newArgs.Add($a); $newArgs.Add("${segmentMbps}M"); $ai++; continue }
+                            if ($a -eq '-segment_list') { $newArgs.Add($a); $newArgs.Add($flatSegList); $ai++; continue }
+                            if ($a -eq '-segment_start_number') { $ai++; continue }
+                            if ($a -eq '-segment_wrap') { $newArgs.Add($a); $newArgs.Add([string]$argList[$ai + 1]); $newArgs.Add('-segment_start_number'); $newArgs.Add("$nextIdx"); $ai++; continue }
+                            $newArgs.Add($a)
+                        }
+                        $argList = @($newArgs)
+                        $ffArgLine = ($argList | ForEach-Object {
+                            if ($null -eq $_) { '""' }
+                            elseif ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' }
+                            else { $_ }
+                        }) -join ' '
+                        $failureLogCommandLine = (@($ffmpegExe) + $argList | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+                        $ffmpegChildLogs = New-FfmpegProcessLogPaths -ScriptPath $thisScriptPath -InputPath $fullInput
+                        $ffmpegStdOutLogPath = $ffmpegChildLogs.StdOut
+                        $ffmpegStdErrLogPath = $ffmpegChildLogs.StdErr
+                        $ffProc = Start-Process -FilePath $ffmpegExe -ArgumentList $ffArgLine -NoNewWindow -PassThru `
+                            -RedirectStandardInput $ffmpegStdInPath `
+                            -RedirectStandardOutput $ffmpegStdOutLogPath -RedirectStandardError $ffmpegStdErrLogPath
+                        $flatRestarts++
+                        Write-Host ("[bitrate] Export restarted at {0:0.###} s (slot {1:D2}) with {2}M CBR (restart {3}); stderr log: {4}" -f $ssSec, $nextIdx, $segmentMbps, $flatRestarts, $ffmpegStdErrLogPath)
+                    } else {
+                        Write-Warning "[bitrate] Could not read the finished segment from $($flatSegList) - export stopped, not restarted."
+                        $flatAdaptive = $false
+                    }
+                    $flatPendingMbps = 0
+                    continue
+                }
+            }
+        }
         Start-Sleep -Milliseconds 500
     }
+    if ($flatSegList) { Remove-Item -LiteralPath $flatSegList -Force -ErrorAction SilentlyContinue }
     try { $ffProc.WaitForExit() } catch { }
     if ($exitCode -eq $script:ExitCodeTimeout) {
         # timeout already assigned
@@ -1530,6 +1726,17 @@ try {
         }
     }
     Write-Host "FFmpeg exit code: $exitCode"
+    if ($exitCode -eq 0 -and (Get-Command Copy-DlnaWrapSlotIfShortClip -ErrorAction SilentlyContinue)) {
+        $writtenSec = 0.0
+        if (-not [string]::IsNullOrWhiteSpace($ffmpegStdErrLogPath)) {
+            $writtenSec = Get-FfmpegStderrMaxOutputTimeSec -StdErrPath $ffmpegStdErrLogPath
+        }
+        $writtenSec += $flatEarlierSec
+        $wrapStart = 0
+        if ($isFisheyeTempPass2) { $wrapStart = [Math]::Max(0, [int]$DlnaSegmentStartNumber) }
+        [void](Copy-DlnaWrapSlotIfShortClip -Directory $root -Suffix $SegmentNameSuffix `
+            -OutputDurationSec $writtenSec -StartNumber $wrapStart)
+    }
     if ($exitCode -ne 0) {
         if (-not [string]::IsNullOrWhiteSpace($ffmpegStdOutLogPath)) { Write-Host "FFmpeg stdout log: $ffmpegStdOutLogPath" }
         if (-not [string]::IsNullOrWhiteSpace($ffmpegStdErrLogPath)) { Write-Host "FFmpeg stderr log: $ffmpegStdErrLogPath" }
@@ -1565,16 +1772,23 @@ try {
     if ($exitCode -eq 0 -and -not $SkipOrchestrator -and -not $DryRun) {
         $fromCtx = ($ContextMenu -or (Test-InvokedFromExplorerShell))
         if ($fromCtx -and $fullInput.EndsWith('.avs', [StringComparison]::OrdinalIgnoreCase)) {
-            $bundle = Find-OrchestratorPlaylistBundle -AvsFullPath $fullInput -TranscodeScriptFullPath $thisScriptPath
-            if ($null -ne $bundle) {
+            $bundle = Find-OrchestratorPlaylistBundle -AvsFullPath $fullInput -TranscodeScriptFullPath $thisScriptPath `
+                -SourceMediaFullPath $sourceMedia -ClickedInputFullPath $clickedInputFull
+            if ($null -ne $bundle -and -not [string]::IsNullOrWhiteSpace($bundle['PlaylistFile'])) {
+                $resumeAfter = $fullInput
+                if (-not [string]::IsNullOrWhiteSpace($sourceMedia)) {
+                    $resumeAfter = $sourceMedia
+                } elseif (-not [string]::IsNullOrWhiteSpace($clickedInputFull)) {
+                    $resumeAfter = $clickedInputFull
+                }
                 $orchestratorFollowUp = @{
                     OrchestratorScript = $bundle['OrchestratorScript']
                     PlaylistFile       = $bundle['PlaylistFile']
                     AvsFolder          = $bundle['AvsFolder']
-                    ResumeAfter        = $fullInput
+                    ResumeAfter        = $resumeAfter
                 }
             } else {
-                Write-Warning "Run-TranscodeOrchestrator.ps1 + playlist.m3u not found (walked up from .avs folder); skipping orchestrator. Avs: $fullInput"
+                Write-Warning "Run-TranscodeOrchestrator.ps1 + playlist.m3u not found (walked up from source media / .avs); skipping orchestrator. Avs: $fullInput"
             }
         }
     }
@@ -1591,10 +1805,13 @@ try {
         $transcriptActive = $false
     }
     if ($instanceMutex) {
-        if ($ownsMutex) {
-            [void]$instanceMutex.ReleaseMutex()
-        }
-        $instanceMutex.Dispose()
+        try {
+            if ($ownsMutex) {
+                [void]$instanceMutex.ReleaseMutex()
+            }
+        } catch { }
+        try { $instanceMutex.Dispose() } catch { }
+        $instanceMutex = $null
     }
     if ($ownsMutex -and $lockOwnerPath) {
         try { Remove-Item -LiteralPath $lockOwnerPath -Force -ErrorAction SilentlyContinue } catch { }
@@ -1604,6 +1821,7 @@ try {
 if ($null -ne $orchestratorFollowUp) {
     Write-Host ''
     Write-Host 'Starting orchestrator (mutex released)...'
+    $contextMenuHandedOffQuit = $true
     try {
         $sh = Get-HostPowerShellExeForOrchestrator
         $argList = @(
@@ -1619,6 +1837,9 @@ if ($null -ne $orchestratorFollowUp) {
         }
         if ($Fisheye.IsPresent) {
             $argList += '-Fisheye'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($FisheyeBackgroundColor)) {
+            $argList += @('-FisheyeBackgroundColor', $FisheyeBackgroundColor)
         }
         & $sh @argList
         $orchEc = $LASTEXITCODE
@@ -1643,9 +1864,25 @@ if ($exitCode -ne 0 -and $NoLogFile) {
     Write-TranscodeFailureAppendLog -ScriptDir $sd -InputPath $inp -Code $exitCode -FfmpegCommandLine $failureLogCommandLine
 }
 
-if (-not $NoPause) {
-    Write-Host ''
-    Write-Host 'Exiting in 5 seconds...'
-    Start-Sleep -Seconds 5
+try {
+    if ($ContextMenu.IsPresent -and -not $DryRun.IsPresent -and -not $contextMenuHandedOffQuit -and $OrchestratorPid -le 0) {
+        Write-Host 'Context-menu quit: stopping Skybox (if this run started it), obfuscating AppData store...'
+        [void](Invoke-ContextMenuDlnaQuitCleanup -ExitCode $exitCode)
+    }
+} catch {
+    Write-Warning ("Context-menu DLNA quit cleanup failed: {0}" -f $_.Exception.Message)
 }
-exit $exitCode
+
+if (-not $NoPause -and -not $script:TranscodeEnterCancelled) {
+    Write-Host ''
+    if ($script:TranscodeAllowEnterCancel -and (Get-Command Wait-SleepOrEnter -ErrorAction SilentlyContinue)) {
+        Write-Host 'Press Enter to close, or wait 5 seconds...'
+        [void](Wait-SleepOrEnter -Seconds 5)
+    } else {
+        Write-Host 'Exiting in 5 seconds...'
+        Start-Sleep -Seconds 5
+    }
+}
+# Nested call (& from prepare/chase): return [int] — Environment.Exit would kill the prepare shell after round 1.
+# Entry point (powershell -File / context-menu / orchestrator child): hard-exit so the host code is reliable.
+return (Exit-RunTranscodeFfmpeg -Code $exitCode)

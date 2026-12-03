@@ -26,3 +26,9 @@ ign/
 .env.*
 *.pem
 credentials*.json
+
+# Large Cursor chat dumps (not source)
+ai/*.json
+
+# Per-PC Quest session settings (individual_transcode\quest\playlist-quest.example.json lists the keys)
+individual_transcode/quest/playlist-quest.json

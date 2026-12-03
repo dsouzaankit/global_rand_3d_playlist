@@ -19,12 +19,22 @@ param(
     [string] $PrepareWaitMode = 'Poll',
     [int] $PrepareHeartbeatSec = 0,
     [int] $PrepareHeartbeatDivisor = 5,
+    # Area around each fisheye circle in fisheye segments: black (default) | green | red | blue.
+    # A key color lets the Quest XR page (chroma key, Enter AR) show passthrough there.
+    # '' = $env:FISHEYE_BACKGROUND_COLOR (setx for a persistent default), else black.
+    [ValidateSet('', 'black', 'green', 'red', 'blue')]
+    [string] $FisheyeBackgroundColor = '',
     [switch] $NoBatchLog,
     [switch] $DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch { }
+
+# Children (prepare, v360 mezzanine, pass-2, Quest XR page) read the env var (Resolve-FisheyeBackgroundColor.ps1).
+if (-not [string]::IsNullOrWhiteSpace($FisheyeBackgroundColor)) { $env:FISHEYE_BACKGROUND_COLOR = $FisheyeBackgroundColor.ToLowerInvariant() }
+$fisheyeBgNote = if ([string]::IsNullOrWhiteSpace($env:FISHEYE_BACKGROUND_COLOR)) { 'black (default)' } else { $env:FISHEYE_BACKGROUND_COLOR }
+Write-Host "Fisheye background: $fisheyeBgNote (-FisheyeBackgroundColor black|green|red|blue)"
 
 $scriptDir = if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
     [System.IO.Path]::GetFullPath($PSScriptRoot)
@@ -45,6 +55,9 @@ if (-not (Test-Path -LiteralPath $randPathsScript -PathType Leaf)) {
 $playlistLocal = $projectRoot
 $mediaRoot = $projectRoot
 $syncSource = Get-RandTranscodeSyncSource
+# Synced helpers (Quest session, XR page, Skybox_vr_pc) look here for quest_tools / py_venv1.
+$allScriptsRoot = Get-RandAllScriptsRoot -ProjectRoot $projectRoot
+if ($allScriptsRoot) { $env:ALL_SCRIPTS_ROOT = $allScriptsRoot }
 
 # Ensure Skybox DLNA root (dummy subst M: + AppData store) before any Join-Path on M:\... (pwsh validates drive letters).
 $leafEarly = Join-Path $syncSource 'individual_transcode\Invoke-LeafFfmpegControl.ps1'
@@ -794,6 +807,18 @@ try {
     }
 
     Write-Host "Batch queue: $($mediaLines.Count) clip(s) to process."
+    # Quest: proximity sensor off + Quest control page / XR page on the headset (its End session button
+    # presses Enter in this window and cleans up the Quest). Synced from 3d_playlist_local; uses
+    # <scripts root>\quest_tools. PLAYLIST_QUEST_SESSION=0 skips.
+    if (-not $DryRun) {
+        $questSessionScript = Join-Path $playlistLocal 'individual_transcode\Start-PlaylistQuestSession.ps1'
+        if (Test-Path -LiteralPath $questSessionScript -PathType Leaf) {
+            # -DeadlineUtc (XR page countdown) only if that copy has it.
+            $qsArgs = @{ WorkflowPid = $PID; WorkflowName = 'fisheye' }
+            try { if ((Get-Command -Name $questSessionScript -ErrorAction Stop).Parameters.ContainsKey('DeadlineUtc')) { $qsArgs.DeadlineUtc = [string]$batchDeadlineUtcIso } } catch {}
+            try { & $questSessionScript @qsArgs } catch { Write-Warning "Quest session: $($_.Exception.Message)" }
+        }
+    }
     Write-Host "Batch control window pid=$PID - Space=pause/resume leaf export; Enter=cancel clip/batch."
     Write-Host ''
 

@@ -151,12 +151,8 @@ try {
     }
     $outPath = Join-Path $root $HardcodedOutputFilePattern
 
-    $ffmpegExe = $Ffmpeg
-    if (-not [System.IO.Path]::IsPathRooted($ffmpegExe)) {
-        $cmdFfmpeg = Get-Command $ffmpegExe -ErrorAction SilentlyContinue
-        if (-not $cmdFfmpeg) { throw "ffmpeg not found: $Ffmpeg" }
-        $ffmpegExe = $cmdFfmpeg.Source
-    }
+    $ffmpegExe = Resolve-FfmpegExecutable -Ffmpeg $Ffmpeg
+    if (-not $ffmpegExe) { throw "ffmpeg not found: $Ffmpeg (Explorer PATH often omits user installs)" }
     $ffprobeExe = Get-AsIsFfprobeExePath -FfmpegExe $ffmpegExe
 
     if (-not $NoClampSeek -and $ffprobeExe) {
@@ -175,7 +171,7 @@ try {
     $ssSec = [double]$ssMs / 1000.0
     $fmtSec = $ssSec.ToString('0.######', [Globalization.CultureInfo]::InvariantCulture)
     $argList = @(
-        '-hide_banner', '-y',
+        '-hide_banner', '-y', '-nostdin',
         '-ss', $fmtSec,
         '-re',
         '-i', $fullInput,
@@ -226,8 +222,18 @@ try {
         elseif ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' }
         else { $_ }
     }) -join ' '
+    $ffmpegStdInPath = if (Get-Command Get-LeafFfmpegEmptyStdinPath -ErrorAction SilentlyContinue) {
+        Get-LeafFfmpegEmptyStdinPath
+    } else {
+        $p = Join-Path $env:TEMP '3d_playlist_local_ffmpeg_stdin.empty'
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+            [System.IO.File]::WriteAllBytes($p, [byte[]]@())
+        }
+        $p
+    }
     $proc = Start-Process -FilePath $ffmpegExe -ArgumentList $ffArgLine `
         -WorkingDirectory $root -NoNewWindow -PassThru `
+        -RedirectStandardInput $ffmpegStdInPath `
         -RedirectStandardOutput $stdOutPath -RedirectStandardError $stdErrPath
     Write-Host "As-is ffmpeg pid=$($proc.Id) stderr=$stdErrPath"
     Write-Host 'Console: Space=pause/resume leaf DLNA export; Enter=cancel (when parent allows).'
@@ -299,6 +305,8 @@ try {
         if ($readyLeaves -lt 1) {
             Write-Warning "As-is remux exit 0 but no playable DLNA segments under $root (check stderr: $stdErrPath)."
             $exitCode = 1
+        } elseif (Get-Command Copy-DlnaWrapSlotIfShortClip -ErrorAction SilentlyContinue) {
+            [void](Copy-DlnaWrapSlotIfShortClip -Directory $root -Suffix $SegmentNameSuffix -OutputDurationSec 0)
         }
     }
 }

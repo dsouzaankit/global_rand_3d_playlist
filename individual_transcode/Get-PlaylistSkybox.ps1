@@ -5,10 +5,12 @@
 
 .DESCRIPTION
   Dot-source from Invoke-LeafFfmpegControl.ps1.
-  Process start / hide-to-tray / quit and the AirScreen share (p_cld_media by default)
-  come from the Skybox_vr_pc git submodule (SkyboxVrPc.UnmapPath.ps1), then
-  P:\all_scripts\Skybox_vr_pc. This file keeps the workflow-started marker and
-  maps/unmaps 3d_fullsbs_trans. Override the Skybox_vr_pc root with SKYBOX_VR_PC_ROOT.
+  Process start / hide-to-tray / quit and the primary AirScreen share (first config
+  entry, p_cld_media by default) come from the Skybox_vr_pc git submodule
+  (SkyboxVrPc.UnmapPath.ps1), then P:\all_scripts\Skybox_vr_pc. This file keeps the
+  workflow-started marker and maps/unmaps the live dummy 3d_fullsbs_trans path.
+  It does not map L: or other extra Shares[] — only Start-SkyboxPCldMediaShare.ps1
+  uses Map -All. Override the Skybox_vr_pc root with SKYBOX_VR_PC_ROOT.
 #>
 
 $script:PlaylistSkyboxDlnaFolderName = '3d_fullsbs_trans'
@@ -24,6 +26,9 @@ function Get-PlaylistSkyboxVrPcRoot {
     for ($i = 0; $i -lt 6 -and $walk; $i++) {
         [void]$candidates.Add((Join-Path $walk 'Skybox_vr_pc'))
         $walk = Split-Path -Parent $walk
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ALL_SCRIPTS_ROOT)) {
+        [void]$candidates.Add((Join-Path $env:ALL_SCRIPTS_ROOT 'Skybox_vr_pc'))
     }
     [void]$candidates.Add('P:\all_scripts\Skybox_vr_pc')
     foreach ($root in $candidates) {
@@ -49,7 +54,7 @@ if ($script:PlaylistSkyboxVrPcRootResolved) {
     . (Join-Path $script:PlaylistSkyboxVrPcRootResolved 'SkyboxVrPc.UnmapPath.ps1')
     $script:PlaylistSkyboxVrPcImported = $true
 } else {
-    Write-Warning '[skybox] Skybox_vr_pc not found (expected ./Skybox_vr_pc submodule, P:\all_scripts\Skybox_vr_pc, or SKYBOX_VR_PC_ROOT).'
+    Write-Warning '[skybox] Skybox_vr_pc not found (expected ./Skybox_vr_pc submodule, <scripts root>\Skybox_vr_pc, or SKYBOX_VR_PC_ROOT).'
 }
 
 function Get-SkyboxPcClientStartedMarkerPath {
@@ -121,7 +126,8 @@ function Sync-SkyboxDlnaShareMapping {
 function Start-SkyboxPcClientIfNeeded {
     <#
       Same idea as Loop Segments web companion: Skybox_vr_pc starts SKYBOX VR if idle,
-      hides to tray, waits for :8018, maps the AirScreen share, then this file maps 3d_fullsbs_trans.
+      hides to tray, waits for :8018, maps the primary AirScreen share (not Shares[] -All),
+      then this file maps 3d_fullsbs_trans.
       Quit unmaps both, then quits Skybox only if this workflow started it.
     #>
     if ($env:3D_PLAYLIST_SKIP_SKYBOX -eq '1') {
@@ -137,7 +143,11 @@ function Start-SkyboxPcClientIfNeeded {
         $already = [bool](Test-SkyboxPcClientRunning)
     }
     if ($already) {
-        try { Clear-SkyboxPcClientStartedMarker } catch { }
+        # Skybox is already up (parent workflow or a prior session). Do not clear the
+        # playlist started-by-workflow marker — hidden pass-2 / leaf ffmpeg children
+        # would wipe it and context-menu quit would leave Skybox running.
+        [void](Invoke-PlaylistSkyboxVrPcMap)
+        return $true
     }
     $ok = $false
     try {
@@ -146,16 +156,14 @@ function Start-SkyboxPcClientIfNeeded {
         Write-Warning ("Skybox PC client start failed: {0}" -f $_.Exception.Message)
         return $false
     }
-    if (-not $already) {
-        $weStarted = $false
-        if (Get-Command Test-SkyboxVrPcStartedByThisSession -ErrorAction SilentlyContinue) {
-            $weStarted = [bool](Test-SkyboxVrPcStartedByThisSession)
-        } elseif (Get-Command Test-SkyboxPcClientRunning -ErrorAction SilentlyContinue) {
-            $weStarted = [bool](Test-SkyboxPcClientRunning)
-        }
-        if ($weStarted) {
-            try { Set-SkyboxPcClientStartedMarker } catch { }
-        }
+    $weStarted = $false
+    if (Get-Command Test-SkyboxVrPcStartedByThisSession -ErrorAction SilentlyContinue) {
+        $weStarted = [bool](Test-SkyboxVrPcStartedByThisSession)
+    } elseif (Get-Command Test-SkyboxPcClientRunning -ErrorAction SilentlyContinue) {
+        $weStarted = [bool](Test-SkyboxPcClientRunning)
+    }
+    if ($weStarted) {
+        try { Set-SkyboxPcClientStartedMarker } catch { }
     }
     [void](Invoke-PlaylistSkyboxVrPcMap)
     return $ok
