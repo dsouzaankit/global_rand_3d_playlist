@@ -1,4 +1,4 @@
-# Truncates output file, calls function twice with different pattern and source folder. Appends twice to output file!
+# Picks one random media file per source directory (run 1: rand_combo, run 2: mp4/wmv).
 # Builds 2d_media_paths.txt once, pauses briefly so double-click users can read output, then exits.
 # CLI: --no-pause (exit immediately), --pause N (seconds before exit, default 5). Writes beside this script.
 
@@ -27,26 +27,26 @@ RUN1_SOURCE_DIRECTORIES = [
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\amanda_trivizas\non_bg\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\shantal_monique\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\ana_cheri\ac_short\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\antje' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\arianny_celeste\arc_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\brianna_dale\bg' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\chromita\latest' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\courtney_tailor' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\demi_rose_mawby' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\georgina_gentle' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc\llrd' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc\of_misc_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc_prem\misc_prem_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\jadelyn_music\latest\jm_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\keisha_grey\keisha_grey_cps' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\kinsey_wolanski' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\light_skin_lanii\lsl_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\maria_dmar' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\marie_madore' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\shantal_monique' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\bg\sgk_bg_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\sgk_nbg_short' + r'\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\steffy_moreno' + r'\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\antje\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\arianny_celeste\arc_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\brianna_dale\bg\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\chromita\latest\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\courtney_tailor\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\demi_rose_mawby\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\georgina_gentle\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc\llrd\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc\of_misc_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\misc_prem\misc_prem_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\jadelyn_music\latest\jm_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\keisha_grey\keisha_grey_cps\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\kinsey_wolanski\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\light_skin_lanii\lsl_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\maria_dmar\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\marie_madore\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\shantal_monique\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\bg\sgk_bg_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\sgk_nbg_short\concat',
+    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\steffy_moreno\concat',
 ]
 RUN1_FILE_PATTERNS = [r'**\*_rand_combo.m*']
 
@@ -178,8 +178,7 @@ def relaunch_with_console_if_needed() -> None:
 
 def build_2d_media_paths() -> int:
     out = output_path()
-    with open(out, 'w', encoding='utf-8') as f:
-        pass
+    out.write_text('', encoding='utf-8')
 
     print('Run 1: rand_combo patterns...')
     run1 = find_random_files_per_directory(
