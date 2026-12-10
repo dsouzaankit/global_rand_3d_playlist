@@ -13,6 +13,8 @@
     .play-overlay {
       position: fixed; inset: 0; background: #111; color: #fff;
       display: flex; flex-direction: column; justify-content: center; align-items: center;
+      /* Taller than the window (Quest browser): start at the top and scroll instead of clipping both ends. */
+      justify-content: safe center; overflow-y: auto;
       z-index: 9999; padding: 1.25rem; text-align: center; box-sizing: border-box;
     }
     .play-overlay h1 { margin: 0 0 0.35rem; font-size: 1.35rem; }
@@ -29,11 +31,22 @@
       padding: 0.45rem 0.75rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #444;
       background: #222; color: #eee;
     }
-    #xr-label { font-size: 0.9rem; color: #9ca3af; word-break: break-all; max-width: 40rem; }
+    #xr-label { font-size: 0.9rem; color: #9ca3af; word-break: break-all; max-width: 40rem; margin: 0; }
+    /* Button on its own centred line, label under it: a short label would otherwise sit
+       beside the button and push it off centre. */
+    .xr-launch-row { display: flex; flex-direction: column; gap: 0.5rem; align-items: center; justify-content: center; margin: 0.25rem 0 0.5rem; }
+    .xr-help { max-width: 36rem; color: #aaa; font-size: 0.85rem; line-height: 1.4; text-align: left; }
+    .xr-help summary { cursor: pointer; text-align: center; color: #9ca3af; }
+    .xr-help p { margin: 0.4rem 0; }
+    .xr-help .warn { margin: 0.4rem 0; font-size: inherit; }
+    .xr-help.xr-gestures table { border-collapse: collapse; width: 100%; margin: 0.3rem 0; }
+    .xr-help.xr-gestures th { text-align: left; color: #d1d5db; padding: 0.35rem 0 0.15rem; font-weight: 600; }
+    .xr-help.xr-gestures td { padding: 0.15rem 0.5rem 0.15rem 0; vertical-align: top; border-top: 1px solid #333; }
+    .xr-help.xr-gestures td:first-child { white-space: nowrap; color: #e5e7eb; }
     a.back { color: #93c5fd; margin-top: 0.75rem; }
     .toolbar button.active { background: #166534; border-color: #22c55e; }
     .xr-file-panel {
-      width: min(40rem, 100%); max-height: min(42vh, 22rem); overflow: auto;
+      width: min(40rem, 100%); max-height: min(34vh, 20rem); overflow: auto;
       text-align: left; border: 1px solid #333; border-radius: 8px; background: #1a1a1a;
       margin: 0.25rem 0 0.75rem;
     }
@@ -50,6 +63,16 @@
     .xr-file-item.selected { background: #14532d; }
     .xr-file-item .xr-file-name { display: block; word-break: break-all; }
     .xr-file-item .xr-file-meta { display: block; color: #9ca3af; font-size: 0.78rem; margin-top: 0.15rem; }
+    .xr-file-item.xr-file-new3d { box-shadow: inset 3px 0 0 #a78bfa; }
+    .xr-file-item .xr-file-3d { display: block; color: #c4b5fd; font-size: 0.8rem; margin-top: 0.15rem; }
+    /* First segment with new StreamTo3D settings started playing (xr-app.js showAvs3dToast). */
+    #xr-3d-toast {
+      position: fixed; top: 2.6rem; left: 50%; transform: translateX(-50%); z-index: 10065;
+      padding: 0.45rem 0.9rem; border-radius: 999px; border: 1px solid #7c3aed;
+      background: rgba(46, 16, 101, 0.92); color: #ede9fe; font-size: 0.9rem; pointer-events: none;
+      white-space: nowrap;
+    }
+    #xr-3d-toast[hidden] { display: none; }
     .xr-file-empty { padding: 0.85rem 0.75rem; color: #9ca3af; font-size: 0.9rem; }
     #xr-reopen {
       display: none; position: fixed; right: 1rem; bottom: 1rem; z-index: 10000;
@@ -142,6 +165,33 @@
       width: 100vw !important; height: 100vh !important; max-height: none !important;
       opacity: 1 !important; pointer-events: auto; object-fit: contain; background: #000;
     }
+    /* StreamTo3D settings (xr-app.js, /xr_avs_settings.json): above the overlay and the transport bar. */
+    #xr-avs-panel {
+      position: fixed; top: 0.75rem; right: 0.75rem; z-index: 10070;
+      width: min(30rem, calc(100vw - 1.5rem)); box-sizing: border-box;
+      max-height: calc(100vh - 1.5rem); overflow: auto;
+      padding: 0.75rem 0.9rem; border-radius: 12px; border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.96); color: #f8fafc; text-align: left;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.55); font-size: 0.9rem;
+    }
+    #xr-avs-panel[hidden] { display: none; }
+    #xr-avs-panel .xr-avs-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+    #xr-avs-panel .xr-avs-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.45rem 0; }
+    #xr-avs-panel .xr-avs-row > span:first-child { flex: 0 0 9.5rem; }
+    #xr-avs-panel input[type="range"] { flex: 1 1 auto; min-width: 0; height: 1.65rem; }
+    #xr-avs-panel button.xr-avs-step {
+      flex: 0 0 2.4rem; height: 2.2rem; padding: 0; font-size: 1.25rem; font-weight: 700; line-height: 1;
+    }
+    #xr-avs-panel output { flex: 0 0 3.4rem; text-align: right; font-variant-numeric: tabular-nums; color: #cbd5e1; }
+    #xr-avs-panel .xr-avs-row.off { opacity: 0.45; }
+    #xr-avs-panel button {
+      padding: 0.4rem 0.7rem; border-radius: 6px; border: 1px solid #444;
+      background: #1e293b; color: #f8fafc; cursor: pointer; font: inherit;
+    }
+    #xr-avs-panel .xr-avs-help { margin: -0.15rem 0 0.5rem; color: #94a3b8; font-size: 0.76rem; line-height: 1.35; }
+    #xr-avs-status { margin: 0.55rem 0 0; color: #cbd5e1; font-size: 0.8rem; line-height: 1.4; }
+    #xr-avs-status.warn { color: #fbbf24; }
+    #xr-avs-status.bad { color: #fca5a5; }
     a-scene { z-index: 1; }
     /* Hide gaze fuse reticle (center donut) if A-Frame / Quest re-injects it. */
     a-cursor, .a-cursor, [cursor] {
@@ -203,6 +253,7 @@
       <button type="button" id="xr-seek-back" title="Back 10 seconds">−10s</button>
       <button type="button" id="xr-seek-fwd" title="Forward 10 seconds">+10s</button>
       <button type="button" id="xr-fullscreen" title="Fullscreen in the browser video player. Chroma is not applied here.">Fullscreen</button>
+      <button type="button" class="xr-avs-open" title="StreamTo3D conversion settings (applied from the next minute segment)">3D</button>
       <input type="range" id="xr-seek" min="0" max="0" step="0.1" value="0" aria-label="Seek">
       <span id="xr-time">0:00 / 0:00</span>
       <label style="display:flex;align-items:center;gap:0.35rem;font-size:0.85rem">Key
@@ -225,16 +276,54 @@
     </div>
     <p id="xr-tex-note" hidden></p>
   </div>
+  <div id="xr-avs-panel" role="dialog" aria-label="StreamTo3D conversion settings" hidden>
+    <div class="xr-avs-head">
+      <strong>StreamTo3D conversion</strong>
+      <button type="button" id="xr-avs-close">Close</button>
+    </div>
+    <div class="xr-avs-row">
+      <span>IPD frame stretch</span>
+      <button type="button" class="xr-avs-step" data-for="xr-avs-stretch" data-step="-1" aria-label="Decrease">−</button>
+      <input type="range" id="xr-avs-stretch" min="0" max="30" step="1" value="0" aria-label="IPD frame stretch percent">
+      <button type="button" class="xr-avs-step" data-for="xr-avs-stretch" data-step="1" aria-label="Increase">+</button>
+      <output id="xr-avs-stretch-val" for="xr-avs-stretch"></output>
+    </div>
+    <p class="xr-avs-help">Widens both eye views by this much and crops them differently, so one eye shifts sideways against the other, like a wider IPD: more = stronger 3D separation (the scene sits further back), with a little more of the frame edges cropped. 0 = no shift.</p>
+    <div class="xr-avs-row">
+      <span><label><input type="checkbox" id="xr-avs-scene"> Detect scenes</label></span>
+      <button type="button" class="xr-avs-step" data-for="xr-avs-scene-thr" data-step="-1" aria-label="Decrease">−</button>
+      <input type="range" id="xr-avs-scene-thr" min="1" max="100" step="1" value="10" aria-label="Scene change threshold percent">
+      <button type="button" class="xr-avs-step" data-for="xr-avs-scene-thr" data-step="1" aria-label="Increase">+</button>
+      <output id="xr-avs-scene-thr-val" for="xr-avs-scene-thr"></output>
+    </div>
+    <p class="xr-avs-help">The two eyes are a moment apart, so at a cut one eye briefly shows the old shot. This shows both eyes the same frame for that moment (a split second of 2D). %: how much of the picture must change to count as a cut. Lower catches more cuts (fast motion may flicker to 2D); 100% almost never triggers.</p>
+    <div class="xr-avs-row">
+      <span><label><input type="checkbox" id="xr-avs-stab"> Stabilize eye views</label></span>
+      <button type="button" class="xr-avs-step" data-for="xr-avs-stab-thr" data-step="-1" aria-label="Decrease">−</button>
+      <input type="range" id="xr-avs-stab-thr" min="0" max="40" step="1" value="0" aria-label="Stabilization threshold (0 = full)">
+      <button type="button" class="xr-avs-step" data-for="xr-avs-stab-thr" data-step="1" aria-label="Increase">+</button>
+      <output id="xr-avs-stab-thr-val" for="xr-avs-stab-thr"></output>
+    </div>
+    <p class="xr-avs-help">Camera shake, pans and zooms between the two moments make the eyes disagree (eye strain). This cancels that camera movement in the second eye. Full = every frame. A % skips frames the camera movement can&rsquo;t be measured on (cuts, flashes, fast action); lower skips more often.</p>
+    <div class="xr-avs-row">
+      <button type="button" id="xr-avs-reset">Reset to template</button>
+    </div>
+    <p class="xr-avs-help">Saved on this PC for every run until Reset. Each change takes effect from the next minute segment the export writes; that segment is tagged "new 3D from here" in the file list.</p>
+    <p id="xr-avs-status" role="status">Loading…</p>
+  </div>
   <div id="overlay" class="play-overlay">
     <h1>3D Playlist XR Player</h1>
-    <p class="muted">The 3d_playlist_local DLNA segments on <code>{{XR_HOST_HTML}}</code>: <strong>Hybrid</strong> / <strong>Fisheye</strong> / <strong>Flat</strong> = <code>{{XR_MEDIA_ROOT_HTML}}</code><code>hybrid|fisheye|flat\3d_op_*.mkv</code>. Each 60 s slot plays in the order it was written, then the next one.</p>
-    <p class="warn">Quest WebXR needs a <strong>secure context</strong>: Quest Browser <code>chrome://flags</code> "Insecure origins treated as secure" must list <code>{{XR_ORIGIN_HTML}}</code> (the workflow's Quest push adds it). Passthrough = <strong>Enter AR</strong> (not Enter VR). Fisheye background: <strong>{{XR_BG_HTML}}</strong> - <strong>Chroma</strong> starts on with that key, so the area around the fisheye circles shows the room. Key color black (#000000) is a brightness key: near-black pixels go transparent, so very dark scenes show the room too (untick Chroma to stop it).</p>
+    <div class="xr-launch-row">
+      <button type="button" class="play-btn" id="xr-launch">Launch Engine</button>
+      <p id="xr-label" role="status">Loading playlists…</p>
+    </div>
     <p id="xr-webxr-status" class="muted" style="font-size:0.85rem;max-width:36rem" role="status">Checking WebXR…</p>
     <div class="toolbar" role="group" aria-label="Playlist">
       <button type="button" id="xr-mode-hybrid" class="active">Hybrid</button>
       <button type="button" id="xr-mode-fisheye">Fisheye</button>
       <button type="button" id="xr-mode-flat">Flat</button>
       <button type="button" id="xr-refresh-list">Refresh list</button>
+      <button type="button" class="xr-avs-open" title="StreamTo3D conversion settings (applied from the next minute segment)">3D conversion</button>
     </div>
     <div id="xr-file-list" class="xr-file-panel" role="listbox" aria-label="Media files"></div>
     <div class="toolbar">
@@ -270,17 +359,35 @@
         </select>
       </label>
     </div>
-    <p class="muted" style="font-size:0.85rem;max-width:36rem">Projection <strong>Auto</strong> follows the Skybox suffix: <code>_LR_180_FISHEYE</code> = fisheye 180, <code>_LR_180</code> = VR180 half sphere, <code>_Full_SBS</code> (or none) = flat screen. SBS eye-split (left/right halves). PC: mouse look / WASD. Enable <strong>Chroma</strong> for a key-colored background over passthrough.</p>
-    <p id="xr-label" role="status">Loading playlists…</p>
-    <p style="margin: 1rem 0 0">
-      <button type="button" class="play-btn" id="xr-launch">Launch Engine</button>
-    </p>
-    <p class="muted" style="margin-top:1rem;font-size:0.85rem">
-      Chroma key color is the picker or the preset swatches next to <strong>Chroma</strong> (use a swatch to leave black: the Quest color dialog cannot brighten #000000). Similarity 0.3, smoothness 0.08.
-    </p>
-    <a class="back" href="/xr_lists.json">xr_lists.json</a>
-    ·
-    <a class="back" href="/xr_debug.json">xr_debug.json</a>
+    <details class="xr-help">
+      <summary>Help</summary>
+      <p>Segments on <code>{{XR_HOST_HTML}}</code> from <code>{{XR_MEDIA_ROOT_HTML}}</code><code>hybrid|fisheye|flat\3d_op_*.mkv</code>, played in write order.</p>
+      <p class="warn">Quest needs <code>{{XR_ORIGIN_HTML}}</code> in <code>chrome://flags</code> "Insecure origins treated as secure" (the Quest push adds it). Passthrough = <strong>Enter AR</strong>.</p>
+      <p>Fisheye background <strong>{{XR_BG_HTML}}</strong>: Chroma starts on with that key. Black is a brightness key (dark scenes show the room too); pick it from a swatch. Similarity 0.3, smoothness 0.08.</p>
+      <p>Projection <strong>Auto</strong>: <code>_LR_180_FISHEYE</code> = fisheye, <code>_LR_180</code> = VR180, else flat. PC: mouse look / WASD.</p>
+      <p><a class="back" href="/xr_lists.json">xr_lists.json</a> · <a class="back" href="/xr_debug.json">xr_debug.json</a></p>
+    </details>
+    <details class="xr-help xr-gestures">
+      <summary>Gestures</summary>
+      <p>Quest hands, no controllers needed.</p>
+      <table>
+        <tr><th colspan="2">This page (2D, before Enter AR / VR)</th></tr>
+        <tr><td>Pinch once</td><td>Play / pause (comes ~0.6 s late, while it waits for a 2nd pinch)</td></tr>
+        <tr><td>Pinch twice</td><td>Enter AR (passthrough)</td></tr>
+        <tr><td>Pinch 3 times</td><td>Enter VR</td></tr>
+        <tr><th colspan="2">In AR / VR</th></tr>
+        <tr><td>Pinch once</td><td>Play / pause (~0.6 s late). Controller trigger: play / pause at once</td></tr>
+        <tr><td>Pinch twice</td><td>Switch to AR (from VR)</td></tr>
+        <tr><td>Pinch 3 times</td><td>Switch to VR (from AR)</td></tr>
+        <tr><td>Index finger up, hold</td><td>Volume up 10%, again every 0.4 s while held</td></tr>
+        <tr><td>Index finger down, hold</td><td>Volume down 10% (to mute), again every 0.4 s while held</td></tr>
+        <tr><td>Thumbs down, hold 1 s</td><td>Exit to this page (either hand)</td></tr>
+        <tr><td>Both thumbs up, hold 1 s</td><td>Pinch-only on / off: only pinches work (no exit, no volume)</td></tr>
+        <tr><td>Palm up, pinch</td><td>Quest menu (system gesture, always works)</td></tr>
+      </table>
+      <p>How to hold them: <strong>index up / down</strong> = index straight, middle, ring and little finger curled, thumb away from the index. <strong>Thumbs up / down</strong> = all four fingers curled, thumb sticking well out (a fist with the thumb across does nothing). Gestures wait ~1.5 s after entering AR / VR.</p>
+      <p>The ring in front of your eyes: <span style="color:#fff">white</span> fills while a thumbs down holds (exit), <span style="color:#ffb000">amber</span> fills for both thumbs up, then flashes amber (pinch-only on) or <span style="color:#40ff60">green</span> (all gestures). <span style="color:#40c8ff">Cyan</span> = volume level; full <span style="color:#ff4040">red</span> = muted.</p>
+    </details>
   </div>
 
   <!-- Outside a-assets; tiny opacity — feeds VideoTexture (avoid display:none / opacity:0). -->

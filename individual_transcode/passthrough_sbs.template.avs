@@ -1,5 +1,6 @@
-# Fisheye pass-2 / hybrid flat AVS: read source only (no StreamTo3D 2D->3D / MDepan).
-# Mono square -> duplicate to full SBS for Skybox; already-wide SBS -> pass through.
+# Passthrough fallback AVS (fisheye pass-2 / hybrid flat / context menu): read source only, no 2D->3D.
+# Used when the StreamTo3D GUI template is missing, the clip is already full SBS, or -PassthroughOnly.
+# Mono -> duplicate to full SBS for Skybox; already-wide SBS -> pass through.
 # Do not pass fps=/convertfps to DirectShow — the graph FRC blends and looks soft.
 SetFilterMTMode("DEFAULT_MT_MODE", 2)
 StreamTo3D_fps_num=30000

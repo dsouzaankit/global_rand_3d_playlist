@@ -116,64 +116,29 @@ function Start-PlaylistXrServer {
     return $false
 }
 
-# quest_tools' Open-QuestPage, in this process: registered in the shared origin list (owner
-# 3d_playlist_local-xr), a normal tab with no sign-in (an open tab on this origin reused), then
-# isSecureContext read and, when false, the origin added to chrome://flags (Quest Browser restarts)
-# and the page opened again. The flags helper tab uses this server's /xr-assets/lsclean (a small 404
-# page, no login).
-function Invoke-PlaylistXrOpen {
-    param([string] $DeviceSerial, [string] $Origin, [string] $Url)
-    try {
-        return [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $Url -Owner $script:PlaylistXrOwner -HelperUrl "$Origin/xr-assets/lsclean")
-    } catch {
-        Write-QuestLog "Playlist XR: $($_.Exception.Message)"
-        return $false
-    }
-}
-
-# ---- 1. server ----
-if (-not (Start-PlaylistXrServer)) { exit 3 }
-if ($ServeOnly) { exit 0 }
-
-# ---- 2. wait: control page open finished, headset awake ----
-$script:Adb = Find-QuestAdbExe
-if (-not $script:Adb) {
-    Write-QuestLog 'Playlist XR: adb not found (set adbExe in quest_tools\quest-tools.json) - page served, not opened on the headset.'
-    exit 1
-}
-# quest_tools' Wait-QuestHeadsetAwake: until the workflow ends; only reads adb devices (-NoConnect:
-# finding the headset is left to the session's keep-awake helper).
-$w = Wait-QuestHeadsetAwake -ParentPid $WorkflowPid -PollSeconds $PollSeconds -Label 'Playlist XR: ' -NoConnect `
-    -ReadyLabel 'control page still opening' -Ready {
-        if (-not $ControlPageStatusFile) { return $true }
-        $s = ''
-        try { $s = (Get-Content -LiteralPath $ControlPageStatusFile -Raw -ErrorAction Stop).Trim() } catch {}
-        return ($s -in @('opened', 'failed', 'unreachable', 'cancelled'))
-    }
-if (-not $w.Serial) { exit 1 }
-$dev = $w.Serial
-
-# ---- 3. host ----
-$ip = Get-QuestPcAddress -DeviceSerial $dev -DefaultRoute
-if (-not $ip) { Write-QuestLog 'Playlist XR: no IPv4 route to the headset - XR page not opened.'; exit 3 }
-$xrHost = Resolve-QuestPcHost -DeviceSerial $dev -Ip $ip -Mode $xr.HostMode -Label 'Playlist XR: '
-Write-QuestLog ("Playlist XR: page host {0} (questPlaylistXrHost={1}; PC IPv4 {2})." -f $xrHost, $xr.HostMode, $ip)
-
-# Opens the page on -HostName; $true when it is open (flags fixed if needed).
+# Opens the page on -HostName; $true when it is open. quest_tools' Open-QuestPage, in this process:
+# registered in the shared origin list (owner 3d_playlist_local-xr), a normal tab with no sign-in (an
+# open tab on this origin reused), then isSecureContext read and, when false, the origin added to
+# chrome://flags (Quest Browser restarts) and the page opened again. The flags helper tab uses this
+# server's /xr-assets/lsclean (a small 404 page, no login).
 function Open-PlaylistXrOn {
     param([string] $DeviceSerial, [string] $HostName)
     $origin = "http://${HostName}:$($xr.Port)"
-    Add-PlaylistXrSavedOrigin -Origin $origin
     $url = "$origin/xr?mode=$mode"
-    if (Invoke-PlaylistXrOpen -DeviceSerial $DeviceSerial -Origin $origin -Url $url) {
-        Write-QuestLog "Playlist XR: $url open on the headset (Enter AR = passthrough). chrome://flags insecure-origin covers $origin."
-        return $true
+    $ok = $false
+    try {
+        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean")
+    } catch {
+        Write-QuestLog "Playlist XR: $($_.Exception.Message)"
     }
-    Write-QuestLog "Playlist XR: opening $url failed."
-    return $false
+    if ($ok) {
+        Write-QuestLog "Playlist XR: $url open on the headset (Enter AR = passthrough). chrome://flags insecure-origin covers $origin."
+    } else {
+        Write-QuestLog "Playlist XR: opening $url failed."
+    }
+    return $ok
 }
 
-# ---- 5. watch: the name stops resolving mid-run ----
 # The headset's .local lookup can fail later in a run (mDNS answers lost between router and headset;
 # seen after a return from Virtual Desktop reloaded the tab: DNS_PROBE_FINISHED_NXDOMAIN). The open
 # only falls back to the IPv4 when the name fails at open time, so until the workflow ends, every
@@ -212,6 +177,34 @@ function Watch-PlaylistXrHostName {
     }
 }
 
+# ---- 1. server ----
+if (-not (Start-PlaylistXrServer)) { exit 3 }
+if ($ServeOnly) { exit 0 }
+
+# ---- 2. wait: control page open finished, headset awake ----
+$script:Adb = Find-QuestAdbExe
+if (-not $script:Adb) {
+    Write-QuestLog 'Playlist XR: adb not found (set adbExe in quest_tools\quest-tools.json) - page served, not opened on the headset.'
+    exit 1
+}
+# quest_tools' Wait-QuestHeadsetAwake: until the workflow ends; only reads adb devices (-NoConnect:
+# finding the headset is left to the session's keep-awake helper).
+$w = Wait-QuestHeadsetAwake -ParentPid $WorkflowPid -PollSeconds $PollSeconds -Label 'Playlist XR: ' -NoConnect `
+    -ReadyLabel 'control page still opening' -Ready {
+        if (-not $ControlPageStatusFile) { return $true }
+        $s = ''
+        try { $s = (Get-Content -LiteralPath $ControlPageStatusFile -Raw -ErrorAction Stop).Trim() } catch {}
+        return ($s -in @('opened', 'failed', 'unreachable', 'cancelled'))
+    }
+if (-not $w.Serial) { exit 1 }
+$dev = $w.Serial
+
+# ---- 3. host ----
+$ip = Get-QuestPcAddress -DeviceSerial $dev -DefaultRoute
+if (-not $ip) { Write-QuestLog 'Playlist XR: no IPv4 route to the headset - XR page not opened.'; exit 3 }
+$xrHost = Resolve-QuestPcHost -DeviceSerial $dev -Ip $ip -Mode $xr.HostMode -Label 'Playlist XR: '
+Write-QuestLog ("Playlist XR: page host {0} (questPlaylistXrHost={1}; PC IPv4 {2})." -f $xrHost, $xr.HostMode, $ip)
+
 # ---- 4. open ----
 $hosts = @($xrHost)
 if ($xrHost -ne $ip) { $hosts += $ip }
@@ -221,5 +214,6 @@ foreach ($h in $hosts) {
     if (-not (Get-OnlineQuestSerial)) { Write-QuestLog 'Playlist XR: headset gone from adb - not trying another host.'; break }
 }
 if (-not $openedOn) { exit 3 }
+# ---- 5. watch: the name stops resolving mid-run (Watch-PlaylistXrHostName) ----
 if ($openedOn -ne $ip) { Watch-PlaylistXrHostName -Name $openedOn }
 exit 0

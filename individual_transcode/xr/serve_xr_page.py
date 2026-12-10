@@ -18,7 +18,8 @@ Routes
   /xr-assets/<js>        aframe.min.js, xr-components.js, xr-app.js
   /xr-assets/lsclean     tiny 404 page without login (Quest helper tab for chrome://flags / history)
   /xr_lists.json         {files: [{name: "hybrid/3d_op_00_LR_180.mkv", bytes, modified, modifiedMs, ageMs}],
-                         runStartMs, staleCount}: a slot older than its folder's running workflow (registered
+                         runStartMs, staleCount, avs3d}: avs3d = StreamTo3D values the export uses and
+                         firstSegment {name, modifiedMs}, the first segment made with them (the page tags it). A slot older than its folder's running workflow (registered
                          in SESSION_PATH, name = folder) is a leftover of an earlier run: "stale": true (the page
                          loops those only until this run has a finished slot). deadlineMs: {folder: epoch ms}
                          of that workflow's -BatchTimeoutSec deadline (session deadlineUtc; the page counts down).
@@ -27,9 +28,16 @@ Routes
                          snapshot copy (see SNAP_DIR), since segment_wrap 2 truncates and rewrites that slot
                          ~60 s after it closed - while the headset still streams its last seconds.
   /xr_debug.json         GET {lines, snapshot}; POST {lines, snapshot} appends; POST {"action":"clear"}
+  /xr_avs_settings.json  GET {available, template, overrides, effective, ranges, status}: StreamTo3D frame
+                         stretch / detect scenes / stabilize eye views. POST {knob: value, ...} merges clamped
+                         overrides into %LOCALAPPDATA%\\3d_playlist_local\\streamto3d-avs-settings.json;
+                         POST {"action":"reset"} clears them. Run-TranscodeFfmpeg.ps1 applies them to the clip
+                         AVS at the next minute segment (StreamTo3DLiveSettings.ps1) and writes status to
+                         %TEMP%\\loopsegments-streamto3d-avs-status.json.
   /healthz               "ok"
 
-Read-only and LAN-wide (no login): only video files directly in hybrid/, fisheye/ and flat/ are served.
+LAN-wide (no login): only video files directly in hybrid/, fisheye/ and flat/ are served. The one write
+besides the debug log is the clamped StreamTo3D settings file above.
 Stops when --parent-pid and every workflow registered in %TEMP%\\loopsegments-playlist-session.json are
 gone (checked every 5 s). Stdlib only (py_venv1 or any Python 3.8+).
 """
@@ -83,6 +91,30 @@ WATCH_SEC = 600
 GROWING_SEC = 2.5           # written within this long = still being muxed (xr-app.js GROWING_MS)
 # Page debug lines also written to LOG_PATH: xr-app.js stall / nudge / skip / media error records.
 PERSIST_RE = re.compile(r"^\S+ (playback-|stall-advance|media-error)")
+# The shared engine's xrLog stamps page lines in UTC (toISOString). Shown here in this PC's local time:
+# 2026-12-07T14:45:36.123Z -> 2026-12-07T20:15:36.123+05:30 (still one word, so PERSIST_RE matches).
+UTC_STAMP_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?=\s|$)")
+
+# StreamTo3D settings from the page (..\StreamTo3DLiveSettings.ps1 applies them to the clip AVS at the next
+# minute segment). Overrides only: a key absent = the GUI template's value.
+GUI_TEMPLATE_PATH = os.path.join(os.path.dirname(HERE), "StreamTo3D.gui.template.avs")
+AVS_SETTINGS_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+                                 "3d_playlist_local", "streamto3d-avs-settings.json")
+AVS_STATUS_PATH = os.path.join(TEMP, "loopsegments-streamto3d-avs-status.json")
+# Same names and inclusive ranges as StreamTo3DLiveSettings.ps1 ($script:StreamTo3DLiveKnobRanges).
+AVS_RANGES = {"frameStretch": (0, 30), "sceneDetect": (0, 1), "sceneThreshold": (1, 100),
+              "stabilize": (0, 1), "stabilizeThreshold": (0, 40)}
+
+
+def local_stamp(line: str) -> str:
+    m = UTC_STAMP_RE.match(line)
+    if not m:
+        return line
+    t = _parse_utc(m.group(1))
+    if t is None:
+        return line
+    local = _dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="milliseconds")
+    return local + line[m.end():]
 
 
 def log(msg: str) -> None:
@@ -216,6 +248,115 @@ def open_shared(path: str):
     return os.fdopen(fd, "rb")
 
 
+_ID = r"([A-Za-z_]\w*)"
+
+
+def _avs_var_number(text: str, var: str) -> float | None:
+    m = re.search(r"(?<![\w.])%s\s*=\s*(-?\d+(?:\.\d+)?)(?![\w.])" % re.escape(var), text)
+    return float(m.group(1)) if m else None
+
+
+def template_avs_values() -> dict | None:
+    """Knob values of StreamTo3D.gui.template.avs, found through its diagnostic labels like
+    StreamTo3DLiveSettings.ps1 (Get-StreamTo3DAvsKnobVars): the GUI renames its variables on every save."""
+    try:
+        with open(GUI_TEMPLATE_PATH, "r", encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    stretch = re.search(r'"Frame stretch: "\s*\+\s*String\(\s*%s\s*\)' % _ID, text)
+    scene = re.search(r'\(\s*%s\s*\?\s*\(\s*"Protective 2D at detected changes; threshold "\s*\+\s*String\(\s*%s\s*\)' % (_ID, _ID), text)
+    stab = re.search(r'\(\s*%s\s*\?\s*\(\s*\(\s*%s\s*==\s*0\s*\)\s*\?\s*"Full"' % (_ID, _ID), text)
+    if not (stretch and scene and stab):
+        return None
+
+    def flag(bool_var: str) -> str | None:
+        m = re.search(r"(?<![\w.])%s\s*=\s*\(\s*%s\s*==\s*1\s*\)" % (re.escape(bool_var), _ID), text)
+        return m.group(1) if m else None
+
+    names = {"frameStretch": stretch.group(1), "sceneDetect": flag(scene.group(1)), "sceneThreshold": scene.group(2),
+             "stabilize": flag(stab.group(1)), "stabilizeThreshold": stab.group(2)}
+    out = {}
+    for k, var in names.items():
+        v = _avs_var_number(text, var) if var else None
+        if v is None:
+            return None
+        out[k] = int(round(v))
+    return out
+
+
+def clamp_avs_settings(data: dict) -> dict:
+    out = {}
+    for k, (lo, hi) in AVS_RANGES.items():
+        v = data.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool):
+            v = int(v)
+        try:
+            out[k] = max(lo, min(hi, int(round(float(v)))))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def read_json(path: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def pc_timezone() -> dict:
+    """This PC's UTC offset (minutes) and a short zone name ("India Standard Time" -> "IST"): the page shows
+    times in the PC's local time, not the headset's zone (a Quest left on UTC showed UTC)."""
+    now = _dt.datetime.now().astimezone()
+    name = now.tzname() or ""
+    if " " in name:
+        name = "".join(w[0] for w in name.split() if w[:1].isalpha()).upper()
+    return {"offsetMin": int(now.utcoffset().total_seconds() // 60), "name": name}
+
+
+def status_writer_alive(status: dict) -> bool:
+    """Is the export that wrote AVS_STATUS_PATH (its "pid") still running?"""
+    try:
+        return pid_alive(int(status.get("pid", 0)))
+    except (TypeError, ValueError):
+        return False
+
+
+def avs_settings_state() -> dict:
+    defaults = template_avs_values()
+    overrides = clamp_avs_settings(read_json(AVS_SETTINGS_PATH))
+    status = read_json(AVS_STATUS_PATH)
+    status["running"] = status_writer_alive(status)
+    effective = dict(defaults or {}, **overrides) if defaults else None
+    return {"available": defaults is not None, "template": defaults, "overrides": overrides,
+            "effective": effective, "ranges": {k: list(v) for k, v in AVS_RANGES.items()}, "status": status,
+            "pcTimezone": pc_timezone()}
+
+
+def avs_status_brief() -> dict | None:
+    """For xr_lists.json: the StreamTo3D values the export uses and the first segment made with them
+    (firstSegment {name, modifiedMs}: the page marks that playlist entry). None without a status file."""
+    st = read_json(AVS_STATUS_PATH)
+    if not st.get("workflow"):
+        return None
+    running = status_writer_alive(st)
+    keep = ("state", "workflow", "values", "fromSec", "slot", "change", "updatedUtc", "firstSegment")
+    return dict({k: st.get(k) for k in keep}, running=running)
+
+
+def write_avs_settings(overrides: dict) -> None:
+    os.makedirs(os.path.dirname(AVS_SETTINGS_PATH), exist_ok=True)
+    tmp = AVS_SETTINGS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(dict(overrides, updatedUtc=_dt.datetime.now(_dt.timezone.utc).isoformat()), fh)
+    os.replace(tmp, AVS_SETTINGS_PATH)
+
+
 def find_engine_dir(explicit: str = "") -> str | None:
     """quest_tools/xr holding xr-components.js + aframe.min.js (same search order as the quest scripts)."""
     cands = []
@@ -317,7 +458,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.debug_lines = []
                     self.server.debug_snapshot = {}
                 else:
-                    lines = [str(x) for x in (data.get("lines") or [])][:200]
+                    lines = [local_stamp(str(x)) for x in (data.get("lines") or [])][:200]
                     self.server.debug_lines = (self.server.debug_lines + lines)[-400:]
             # Playback stalls / nudges / skips outlive the server (debug_lines are memory only).
             for line in lines:
@@ -326,6 +467,30 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(data.get("snapshot"), dict):
                         self.server.debug_snapshot = data["snapshot"]
             self._json({"ok": True})
+            return
+        if path == "/xr_avs_settings.json":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                self._json({"ok": False, "error": "JSON object expected"}, code=400)
+                return
+            if template_avs_values() is None:
+                self._json({"ok": False, "error": "StreamTo3D.gui.template.avs has no settings labels"}, code=409)
+                return
+            if data.get("action") == "reset":
+                overrides = {}
+            else:
+                # Merge: the page may send only the knob it changed.
+                overrides = dict(clamp_avs_settings(read_json(AVS_SETTINGS_PATH)), **clamp_avs_settings(data))
+            try:
+                write_avs_settings(overrides)
+            except OSError as ex:
+                self._json({"ok": False, "error": str(ex)}, code=500)
+                return
+            log("StreamTo3D settings from XR page: %s" % (json.dumps(overrides) if overrides else "reset to template"))
+            self._json(dict(avs_settings_state(), ok=True))
             return
         # keep_alive.json etc. are phone app routes: not here.
         self._not_found()
@@ -348,6 +513,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/xr_lists.json":
             self._json(self._lists(), head_only=head_only)
+            return
+        if path == "/xr_avs_settings.json":
+            self._json(avs_settings_state(), head_only=head_only)
             return
         if path == "/xr_debug.json":
             with self.server.debug_lock:
@@ -426,7 +594,8 @@ class Handler(BaseHTTPRequestHandler):
                 })
         return {"root": self.server.opts.root, "now": int(now * 1000), "files": files,
                 "runStartMs": {f: int(t * 1000) for f, t in starts.items()}, "staleCount": stale,
-                "deadlineMs": {f: int(t * 1000) for f, t in deadlines.items()}}
+                "deadlineMs": {f: int(t * 1000) for f, t in deadlines.items()},
+                "avs3d": avs_status_brief()}
 
     def _page(self, query: dict, head_only: bool):
         opts = self.server.opts
@@ -710,9 +879,11 @@ def main() -> int:
         server.server_close()
         prune_snapshots(limit=0)
         try:
+            # Closed before the remove: Windows will not delete a file that is still open.
             with open(STATE_PATH, "r", encoding="utf-8") as fh:
-                if json.load(fh).get("pid") == os.getpid():
-                    os.remove(STATE_PATH)
+                mine = json.load(fh).get("pid") == os.getpid()
+            if mine:
+                os.remove(STATE_PATH)
         except (OSError, ValueError):
             pass
     return 0

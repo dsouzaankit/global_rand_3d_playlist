@@ -43,6 +43,15 @@ $script:PlaylistQuestDefaults = [ordered]@{
     xrHost          = 'auto'    # 'auto' | 'ip' | a host name
     historyOrigins  = @()       # extra origins the cleanup deletes ({pc} = this PC's address)
     enterExitSec    = 180       # End session: seconds a workflow window gets after Enter (0 = never kill)
+    hotspotScreen   = $true     # PC on the iPhone hotspot (172.20.10.x): run the "Hotspot Screen On" shortcut at start
+    hotspotScreenQuestWaitSec = 600 # its wait for the Quest on adb over the hotspot; the phone goes Home as soon as it (or this PC's Wi-Fi) joins
+    pcWifiJoin      = $true     # workflow start: join a saved Wi-Fi on quest_tools' wifiWhitelist when one is in range
+    pcWifiConnectWaitSec = 25   # seconds for an IPv4 after connecting (else treated as not joined)
+    pcWifiLeaveOther = $true    # no whitelisted AP joined: move the PC's Wi-Fi onto the iPhone hotspot (Quest uses it too)
+    pcWifiIphoneHotspot = 'iPhone' # the iPhone hotspot's saved Wi-Fi profile when no iPhone is on USB: name contains this
+    companionLanPage = $true    # workflow start: also open the Loop Segments phone LAN page when the phone answers
+    companionLanPageProbeSec = 30 # after the control page open: how long to wait for the phone LAN page to answer
+    companionLanPageWaitMinutes = 7 # that open's wait for an awake headset, counted after the control page open
 }
 $script:PlaylistQuestLegacyKeys = [ordered]@{
     session         = 'questPlaylistSession'
@@ -53,6 +62,15 @@ $script:PlaylistQuestLegacyKeys = [ordered]@{
     xrHost          = 'questPlaylistXrHost'
     historyOrigins  = 'questPlaylistHistoryOrigins'
     enterExitSec    = 'questPlaylistEnterExitSec'
+    hotspotScreen   = ''        # no older key
+    hotspotScreenQuestWaitSec = ''
+    pcWifiJoin      = ''
+    pcWifiConnectWaitSec = ''
+    pcWifiLeaveOther = ''
+    pcWifiIphoneHotspot = ''
+    companionLanPage = ''
+    companionLanPageProbeSec = ''
+    companionLanPageWaitMinutes = ''
 }
 
 function Get-PlaylistQuestSettings {
@@ -62,7 +80,7 @@ function Get-PlaylistQuestSettings {
     foreach ($k in $script:PlaylistQuestDefaults.Keys) {
         $v = $script:PlaylistQuestDefaults[$k]
         $old = $script:PlaylistQuestLegacyKeys[$k]
-        if ($legacy -and $legacy.PSObject.Properties[$old] -and $null -ne $legacy.$old) { $v = $legacy.$old }
+        if ($old -and $legacy -and $legacy.PSObject.Properties[$old] -and $null -ne $legacy.$old) { $v = $legacy.$old }
         if ($own -and $own.PSObject.Properties[$k] -and $null -ne $own.$k) { $v = $own.$k }
         $out[$k] = $v
     }
@@ -80,17 +98,24 @@ $script:PlaylistShutdownPath = Join-Path $env:TEMP 'loopsegments-playlist-shutdo
 $script:PlaylistControlTiles = Join-Path $PSScriptRoot 'PlaylistControlTiles.ps1'
 $script:PlaylistControlOwner = 'playlist'
 
+# pwsh.exe / powershell.exe processes whose command line is -like every one of $Like.
+function Get-PlaylistShellProcesses {
+    param([string[]] $Like = @('*'))
+    return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe' OR Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $c = [string]$_.CommandLine; -not @($Like | Where-Object { $c -notlike $_ }).Count })
+}
+
 # quest_tools Invoke-QuestHeadset.ps1 helpers (and the Loop Segments watcher a pre-split run may have
 # left) whose command line is -like $Pattern.
 function Get-PlaylistQuestHelperProcesses {
     param([string] $Pattern = '*')
-    return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe' OR Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $c = [string]$_.CommandLine; ($c -like '*Invoke-QuestHeadset.ps1*' -or $c -like '*Watch-LoopSegmentsQuestLanTab.ps1*') -and $c -like $Pattern })
+    return @(Get-PlaylistShellProcesses -Like $Pattern |
+            Where-Object { $c = [string]$_.CommandLine; $c -like '*Invoke-QuestHeadset.ps1*' -or $c -like '*Watch-LoopSegmentsQuestLanTab.ps1*' })
 }
 
-function Get-PlaylistQuestProcessStart {
-    param([int] $ProcessId)
-    return (Get-QuestProcessStartStamp -ProcessId $ProcessId)
+# The natural-end cleanup helper (Start-PlaylistLocalQuestSession.ps1 -CleanupWhenGone): one for all workflows.
+function Get-PlaylistQuestCleanupHelpers {
+    return @(Get-PlaylistShellProcesses -Like '*Start-PlaylistLocalQuestSession.ps1*-CleanupWhenGone*')
 }
 
 # ---- Shared by the end-session run and the natural-end cleanup ----
@@ -116,9 +141,189 @@ function Get-PlaylistQuestCleanupArgs {
     return $a
 }
 
+# This PC's IPv4 addresses on an iPhone Personal Hotspot (172.20.10.0/28: USB tether or Wi-Fi).
+function Get-PlaylistIphoneHotspotAddresses {
+    return @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -like '172.20.10.*' -and [string]$_.AddressState -eq 'Preferred' } |
+            ForEach-Object { '{0} ({1})' -f $_.IPAddress, $_.InterfaceAlias })
+}
+
+# iPhones Apple's USB service can talk to (pymobiledevice3 usbmux list): empty when none is plugged in,
+# when the phone is locked (iOS blocks USB data until it is unlocked) or untrusted, or when the service
+# is stuck. Device names; empty too when py -3.12 / pymobiledevice3 is missing or it takes over -TimeoutSec.
+function Get-PlaylistIphoneUsbmuxDevices {
+    param([int] $TimeoutSec = 15)
+    try {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new('py', '-3.12 -m pymobiledevice3 usbmux list')
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        [void]$p.StandardError.ReadToEndAsync()  # drained, or a chatty stderr fills its pipe and hangs py
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill($true) } catch {}; return @() }
+        $list = @($outTask.Result | ConvertFrom-Json -ErrorAction Stop)
+        return @($list | Where-Object { $_ } | ForEach-Object { '{0} ({1})' -f $_.DeviceName, $_.ConnectionType })
+    } catch { return @() }
+}
+
+# An iPhone on this PC's USB (Apple USB composite device, VID 05AC / PID 12xx, present), whether or not
+# Personal Hotspot is on: names of the devices found.
+function Get-PlaylistIphoneUsbDevices {
+    return @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+            Where-Object { [string]$_.InstanceId -like 'USB\VID_05AC&PID_12*' -and [string]$_.InstanceId -notlike '*&MI_*' } |
+            ForEach-Object { [string]$_.FriendlyName })
+}
+
+# SSIDs this PC's Wi-Fi is connected to (netsh wlan show interfaces).
+function Get-PlaylistPcWifiConnectedSsids {
+    $out = @()
+    $state = ''
+    foreach ($line in @(netsh wlan show interfaces 2>$null)) {
+        if ($line -match '^\s+State\s*:\s*(.+)$') { $state = $Matches[1].Trim() }
+        elseif ($line -match '^\s+SSID\s*:\s*(.+)$' -and $state -eq 'connected') { $out += $Matches[1].Trim() }
+    }
+    return @($out)
+}
+
+# The connected SSIDs on quest_tools' wifiWhitelist (less wifiIgnore).
+function Get-PlaylistPcWifiConnectedMatch {
+    return @(Get-PlaylistPcWifiConnectedSsids | Where-Object { Test-QuestWifiWhitelisted -Name $_ })
+}
+
+# This PC's usable IPv4 addresses on its Wi-Fi adapter (physical, 802.11, up; not link-local).
+function Get-PlaylistPcWifiAddresses {
+    $ifs = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
+            Where-Object { $_.Status -eq 'Up' -and [string]$_.MediaType -like '*802.11*' } | ForEach-Object { $_.ifIndex })
+    if (-not $ifs.Count) { return @() }
+    return @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $ifs -contains $_.InterfaceIndex -and [string]$_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '169.254.*' } |
+            ForEach-Object { '{0} ({1})' -f $_.IPAddress, $_.InterfaceAlias })
+}
+
+# The iPhone hotspot's saved Wi-Fi profiles. Its SSID is the iPhone's name, so first a profile named
+# like an iPhone on USB (-DeviceNames: Get-PlaylistIphoneUsbmuxDevices; ' and ’ count as one), else
+# the profiles whose name contains pcWifiIphoneHotspot ('iPhone'). Saved profiles only: no passwords.
+function Get-PlaylistIphoneWifiProfiles {
+    param([string[]] $Profiles = @(), [string[]] $DeviceNames = @())
+    $norm = { param($s) ([string]$s -replace "[‘’]", "'").Trim() }
+    $names = @($DeviceNames | Where-Object { $_ } | ForEach-Object { & $norm ($_ -replace '\s*\([^()]*\)$', '') })
+    $byName = @($Profiles | Where-Object { $names -contains (& $norm $_) })
+    if ($byName.Count) { return $byName }
+    $pat = ([string](Get-PlaylistQuestSettings).pcWifiIphoneHotspot).Trim()
+    if (-not $pat) { return @() }
+    return @($Profiles | Where-Object { $_ -like "*$pat*" })
+}
+
+# Put this PC's Wi-Fi on the iPhone hotspot when its SSID is in range: one scan, then netsh connect and
+# up to -WaitSec for an IPv4. Returns the profile it is on (already on it counts), else ''. In range
+# means Personal Hotspot really is on (a carrier may block it), so this is safe to retry. Needs
+# ios_3d_loop_segments' Wi-Fi lib dot-sourced (Get-PlaylistLoopSegmentsWifiLib). The Wi-Fi join, not
+# the USB tether (Apple Mobile Device Ethernet): that link often stays down after the iPhone
+# re-enumerates (a Trust prompt, a replug).
+function Connect-PlaylistPcWifiToIphone {
+    param([string[]] $DeviceNames = @(), [int] $WaitSec = 15)
+    $w = Get-LoopSegmentsWifiState
+    $mine = @(Get-PlaylistIphoneWifiProfiles -Profiles $w.Profiles -DeviceNames $DeviceNames)
+    if (-not $mine.Count) { return '' }
+    if ($w.Current -and $mine -contains $w.Current) { return [string]$w.Current }
+    if (Request-LoopSegmentsWifiScan) { Start-Sleep -Seconds 3 }
+    $vis = @((Get-LoopSegmentsWifiState).Visible)
+    foreach ($p in @($mine | Where-Object { $vis -contains $_ })) {
+        $out = (Invoke-LoopSegmentsNetsh wlan connect "name=$p") -join ' '
+        if ($out -notmatch '(?i)completed successfully') { continue }
+        $until = (Get-Date).AddSeconds($WaitSec)
+        while ((Get-Date) -lt $until) {
+            Start-Sleep -Seconds 2
+            if ((Get-LoopSegmentsWifiState).Current -eq $p -and @(Get-PlaylistPcWifiAddresses).Count) { return [string]$p }
+        }
+    }
+    return ''
+}
+
+# A file under ios_3d_loop_segments\windows (the folder of the older shared settings file), or $null.
+function Get-PlaylistLoopSegmentsFile([string] $Relative) {
+    $legacy = Get-QuestLegacySettingsPath
+    if (-not $legacy) { return $null }
+    $p = Join-Path (Split-Path -Parent $legacy) $Relative
+    if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    return $null
+}
+
+# lib\Get-LoopSegmentsWifi.ps1 (netsh + WlanScan helpers; self-contained).
+function Get-PlaylistLoopSegmentsWifiLib { Get-PlaylistLoopSegmentsFile 'lib\Get-LoopSegmentsWifi.ps1' }
+
+# usb\Open-IphoneHotspotScreen.ps1 (the "Hotspot Screen On" shortcut over USB).
+function Get-PlaylistHotspotScreenScript { Get-PlaylistLoopSegmentsFile 'usb\Open-IphoneHotspotScreen.ps1' }
+
+# ---- Loop Segments phone LAN page (opened at workflow start when the phone answers) ----
+
+# Does the Loop Segments phone LAN page answer at -Url? Any HTTP reply counts (401 included: the page
+# wants its login); no reply within -TimeoutSec (app not running / Keep Alive over, phone off this
+# network) = $false.
+function Test-PlaylistPhoneLanPage {
+    param([string] $Url, [int] $TimeoutSec = 3)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    $client = [System.Net.Http.HttpClient]::new()
+    try {
+        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+        $r = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $r.Dispose()
+        return $true
+    } catch { return $false } finally { $client.Dispose() }
+}
+
+# The phone LAN page the companion uses: http://<phoneLanHost>:<lanPort>/ from its
+# pcloud_web_companion\lan_config.json (the phone's current address), else from
+# loop-segments-windows.json; '' when neither has an address.
+function Get-PlaylistCompanionLanUrl {
+    $legacyPath = Get-QuestLegacySettingsPath
+    if (-not $legacyPath) { return '' }
+    foreach ($p in @((Join-Path (Split-Path -Parent $legacyPath) 'pcloud_web_companion\lan_config.json'), $legacyPath)) {
+        $c = Read-QuestJsonFile -Path $p
+        if (-not $c -or -not $c.PSObject.Properties['phoneLanHost']) { continue }
+        $h = ([string]$c.phoneLanHost).Trim()
+        if (-not $h) { continue }
+        $port = 8765
+        try { if ($c.PSObject.Properties['lanPort'] -and [int]$c.lanPort -gt 0) { $port = [int]$c.lanPort } } catch {}
+        return "http://${h}:${port}/"
+    }
+    return ''
+}
+
+# quest\Watch-LoopSegmentsQuestLanTab.ps1 (the companion's Open on Quest).
+function Get-PlaylistCompanionQuestWatchScript { Get-PlaylistLoopSegmentsFile 'quest\Watch-LoopSegmentsQuestLanTab.ps1' }
+
+# Stop a pending phone LAN page open for -WorkflowPids (Start-PlaylistLocalQuestSession.ps1
+# -CompanionLanPage and the Watch-LoopSegmentsQuestLanTab.ps1 -Once it started with -ParentPid
+# <workflow>), so it cannot open the page after a quit cleanup has closed it and deleted its history.
+# The companion's own Open on Quest (-ParentPid = its sink) is left alone. -Orphaned: also every one
+# whose workflow is no longer running. Returns how many it stopped.
+function Stop-PlaylistCompanionLanOpen {
+    param([int[]] $WorkflowPids = @(), [switch] $Orphaned)
+    # One process listing each (a CIM query apiece), filtered per workflow below.
+    $openers = @(Get-PlaylistShellProcesses -Like '*Start-PlaylistLocalQuestSession.ps1*-CompanionLanPage*')
+    $watchers = @(Get-PlaylistShellProcesses -Like '*Watch-LoopSegmentsQuestLanTab.ps1*-Once*')
+    $ids = @($WorkflowPids)
+    if ($Orphaned) {
+        $ids += @($openers | ForEach-Object {
+                if (([string]$_.CommandLine) -match '-WorkflowPid\s+(\d+)' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { [int]$Matches[1] }
+            })
+    }
+    $n = 0
+    foreach ($id in @($ids | Where-Object { $_ -gt 0 } | Select-Object -Unique)) {
+        $procs = @($openers | Where-Object { ([string]$_.CommandLine) -match "-WorkflowPid\s+$id\b" }) +
+            @($watchers | Where-Object { ([string]$_.CommandLine) -match "-ParentPid\s+$id\b" })
+        foreach ($p in $procs) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; $n++ } catch {} }
+    }
+    return $n
+}
+
 # The running Loop Segments companion: its launcher shell or its Chromium (profile
 # ...\pcloud_web_companion\chromium-profile, main process). Not the REST log sink / exit watchdog,
 # which can outlive it. End session quits it, so its own quit cleans up the Quest.
+# (PlaylistControlTiles.ps1 has its own copy: the control page host loads that file without this one.)
 function Get-PlaylistQuestCompanionProcesses {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe' OR Name = 'powershell.exe' OR Name = 'chrome.exe'" -ErrorAction SilentlyContinue |
             Where-Object {
@@ -130,11 +335,9 @@ function Get-PlaylistQuestCompanionProcesses {
 
 # Companion REST log sinks whose -CompanionPid is gone (left by a companion that died without its finish).
 function Get-PlaylistQuestOrphanSinks {
-    return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe' OR Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+    return @(Get-PlaylistShellProcesses -Like '*_rest_log_sink.ps1*' |
             Where-Object {
-                $c = [string]$_.CommandLine
-                if ($c -notlike '*_rest_log_sink.ps1*') { return $false }
-                if ($c -match '-CompanionPid\s+(\d+)') { return -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue) }
+                if (([string]$_.CommandLine) -match '-CompanionPid\s+(\d+)') { return -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue) }
                 return $false
             })
 }
@@ -144,7 +347,7 @@ function Get-PlaylistQuestSessions {
     if (-not (Test-Path -LiteralPath $script:PlaylistSessionPath)) { return @() }
     $list = @()
     try { $list = @((Get-Content -LiteralPath $script:PlaylistSessionPath -Raw | ConvertFrom-Json).sessions) } catch { return @() }
-    return @($list | Where-Object { $_ -and [int]$_.pid -gt 0 -and (Get-PlaylistQuestProcessStart -ProcessId ([int]$_.pid)) -eq [string]$_.started })
+    return @($list | Where-Object { $_ -and [int]$_.pid -gt 0 -and (Get-QuestProcessStartStamp -ProcessId ([int]$_.pid)) -eq [string]$_.started })
 }
 
 function Register-PlaylistQuestSession {
@@ -152,7 +355,7 @@ function Register-PlaylistQuestSession {
     $keep = @(Get-PlaylistQuestSessions | Where-Object { [int]$_.pid -ne $WorkflowPid })
     # shutdownScript: the control page's End session runs this workflow's copy (media folders keep
     # their own synced 3d_playlist_local).
-    $entry = [pscustomobject]@{ pid = $WorkflowPid; name = $WorkflowName; started = (Get-PlaylistQuestProcessStart -ProcessId $WorkflowPid)
+    $entry = [pscustomobject]@{ pid = $WorkflowPid; name = $WorkflowName; started = (Get-QuestProcessStartStamp -ProcessId $WorkflowPid)
         registeredUtc = [DateTime]::UtcNow.ToString('o'); deadlineUtc = $DeadlineUtc; shutdownScript = (Join-Path $PSScriptRoot 'Invoke-PlaylistLocalQuestShutdown.ps1') }
     try { @{ sessions = @($keep + $entry) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $script:PlaylistSessionPath -Encoding utf8 } catch {}
 }
@@ -174,7 +377,7 @@ function Get-PlaylistQuestPlayer {
 # IPv4; 'ip' = always the IPv4; anything else = that host name.
 function Get-PlaylistXrSettings {
     $cfg = Get-PlaylistQuestSettings
-    $port = 18768
+    $port = $script:PlaylistQuestDefaults.xrPort
     try { if ([int]$cfg.xrPort -gt 0) { $port = [int]$cfg.xrPort } } catch {}
     $hostMode = [string]$env:PLAYLIST_XR_HOST
     if ([string]::IsNullOrWhiteSpace($hostMode)) { $hostMode = [string]$cfg.xrHost }
@@ -189,12 +392,6 @@ $script:PlaylistXrOwner = '3d_playlist_local-xr'
 # Older list (before the shared one; older 3d_playlist_local copies still write it): moved into the
 # shared list by Sync-PlaylistXrOriginsToShared.
 $script:PlaylistXrOriginsPath = Join-Path $env:TEMP 'playlist-xr-origins.json'
-
-function Add-PlaylistXrSavedOrigin {
-    param([string] $Origin)
-    if (-not $Origin) { return }
-    Register-QuestBrowserOrigin -Origin $Origin -Owner $script:PlaylistXrOwner
-}
 
 # XR origins an older copy saved in %TEMP%\playlist-xr-origins.json: register them, drop the file.
 function Sync-PlaylistXrOriginsToShared {

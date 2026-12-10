@@ -6,5 +6,13 @@
   "xrPort": 18768,
   "xrHost": "auto",
   "historyOrigins": [],
-  "enterExitSec": 180
+  "enterExitSec": 180,
+  "hotspotScreen": true,
+  "hotspotScreenQuestWaitSec": 600,
+  "pcWifiJoin": true,
+  "pcWifiConnectWaitSec": 25,
+  "pcWifiLeaveOther": true,
+  "companionLanPage": true,
+  "companionLanPageProbeSec": 30,
+  "companionLanPageWaitMinutes": 7
 }

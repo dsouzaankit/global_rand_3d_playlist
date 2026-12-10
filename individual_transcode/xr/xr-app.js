@@ -54,6 +54,14 @@
   var chromaKeyPlayEl = document.getElementById("xr-chroma-key-play");
   var sbsToggle = document.getElementById("xr-sbs-toggle");
   var seekDragging = false;
+  // Why the page last played / paused ("left pinch", "tap", "load", "nudge"...): the play / pause
+  // listeners log it, and anything older than 1.5 s counts as not ours (Quest / browser / ended).
+  var playIntent = "";
+  var playIntentMs = 0;
+  function markPlayIntent(source) {
+    playIntent = source;
+    playIntentMs = Date.now();
+  }
   if (!video || !overlay) return;
   // Same-origin LAN files must not use crossOrigin=anonymous (no CORS headers → black WebGL + audio OK).
   try {
@@ -275,8 +283,10 @@
     // Pause alone can leave Quest WebXR decoding / audio running under the overlay.
     // Suspend AV1 first, exit XR, then dispose GPU — never dispose while presenting.
     wantPlay = false;
+    replay.active = null;
     try { xrSuspendAv1Pipeline(); } catch (eSus) {}
     __xrDs.exiting = false;
+    markPlayIntent("home");
     try { video.pause(); } catch (e) {}
     exitImmersiveIfNeeded();
     try {
@@ -334,6 +344,13 @@
       var sz = formatBytes(item.bytes);
       meta.textContent = [mode].concat(sz ? [sz] : [], [item.name]).join(" · ");
       btn.appendChild(nameEl);
+      if (isAvs3dFirst(item)) {
+        btn.className += " xr-file-new3d";
+        var tag = document.createElement("span");
+        tag.className = "xr-file-3d";
+        tag.textContent = avs3dTag();
+        btn.appendChild(tag);
+      }
       btn.appendChild(meta);
       btn.onclick = function () {
         loadIndex(idx, wantPlay && !video.paused);
@@ -476,6 +493,28 @@
     }
     index = ((i % playlist.length) + playlist.length) % playlist.length;
     var item = playlist[index];
+    replay.active = null;
+    if (!item.growing) noteRecent(item);
+    startItem(item, autoplay, false);
+  }
+  // Replay while waiting: the last two finished chunks this page played (their URLs name the version,
+  // and the server keeps a snapshot copy of each), replayed oldest first while the next slot is written.
+  var replay = { recent: [], active: null, turn: 0 };
+  function noteRecent(item) {
+    replay.recent = replay.recent.filter(function (e) { return e.url !== item.url; });
+    replay.recent.push(item);
+    if (replay.recent.length > 2) replay.recent.shift();
+  }
+  function startReplay() {
+    var list = replay.recent;
+    if (!list.length) return false;
+    var item = list[replay.turn++ % list.length];
+    replay.active = item;
+    try { xrLog("playback-replay", { name: item.name, of: list.length }); } catch (eL) {}
+    startItem(item, true, true);
+    return true;
+  }
+  function startItem(item, autoplay, isReplay) {
     wantPlay = !!autoplay;
     // New clip: soft reset in XR (keep last frame); hard reset only outside XR.
     try {
@@ -483,11 +522,19 @@
       else xrResetPlaybackPipeline();
     } catch (eReset) {}
     var proj = applyProjection(item);
-    loadedModifiedMs = item.modifiedMs || 0;
-    try { xrLog("loadIndex", { i: index, name: item.name, proj: proj, presenting: !!xrIsPresenting(), sawAv1Tex: !!__xrDs.sawAv1Tex }); } catch (eLog) {}
+    if (!isReplay) loadedModifiedMs = item.modifiedMs || 0;
+    try { xrLog("loadIndex", { i: index, name: item.name, proj: proj, replay: !!isReplay, presenting: !!xrIsPresenting(), sawAv1Tex: !!__xrDs.sawAv1Tex }); } catch (eLog) {}
+    markPlayIntent(isReplay ? "replay" : "load");
     video.src = item.url;
     applyRate();
+    var first3d = isAvs3dFirst(item);
+    if (first3d) {
+      showAvs3dToast(avs3dTag());
+      try { xrLog("avs3d-first-segment", { name: item.name, values: avs3d.values }); } catch (e3d) {}
+    }
     setLabel(clipLabel(item, proj)
+      + (first3d ? " · " + avs3dTag() : "")
+      + (isReplay ? " · replay while the next segment is written" : "")
       + (item.stale ? " · previous run (looping until this run's first segment)" : ""));
     renderFileList();
     syncShaderToggles();
@@ -545,7 +592,51 @@
   function fetchLists() {
     return fetch("xr_lists.json", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (j) { noteDeadlines(j); return (j && j.files) || []; });
+      .then(function (j) { noteDeadlines(j); noteAvs3d(j); return (j && j.files) || []; });
+  }
+  // StreamTo3D settings from the 3D conversion panel: xr_lists.json avs3d.firstSegment names the first
+  // segment the export made with the current values (file name + mtime ms, like the playlist entry).
+  // That entry gets a "new 3D" tag in the list, and a notice when it starts playing.
+  var avs3d = null;
+  var avs3dKey = "";
+  var avs3dToastEl = null;
+  var avs3dToastTimer = 0;
+  function noteAvs3d(j) {
+    var next = (j && j.avs3d && typeof j.avs3d === "object") ? j.avs3d : null;
+    var key = next ? JSON.stringify([next.workflow, next.values, next.firstSegment]) : "";
+    avs3d = next;
+    if (key !== avs3dKey) {
+      avs3dKey = key;
+      renderFileList();
+    }
+  }
+  function avs3dSummary(v) {
+    if (!v) return "";
+    var stab = Number(v.stabilize) ? (Number(v.stabilizeThreshold) ? (Number(v.stabilizeThreshold) / 2) + "%" : "full") : "off";
+    return "stretch " + Number(v.frameStretch) + "%, scenes "
+      + (Number(v.sceneDetect) ? Number(v.sceneThreshold) + "%" : "off") + ", stabilize " + stab;
+  }
+  // True for the playlist entry that is the first segment made with the current StreamTo3D values.
+  function isAvs3dFirst(item) {
+    var fs = avs3d && avs3d.firstSegment;
+    if (!item || !fs || !fs.name || !avs3d.workflow) return false;
+    return item.name === avs3d.workflow + "/" + fs.name
+      && Math.abs((Number(item.modifiedMs) || 0) - (Number(fs.modifiedMs) || 0)) < 2000;
+  }
+  function avs3dTag() {
+    return "new 3D from here: " + avs3dSummary(avs3d && avs3d.values);
+  }
+  function showAvs3dToast(text) {
+    if (!avs3dToastEl) {
+      avs3dToastEl = document.createElement("div");
+      avs3dToastEl.id = "xr-3d-toast";
+      avs3dToastEl.setAttribute("role", "status");
+      document.body.appendChild(avs3dToastEl);
+    }
+    avs3dToastEl.textContent = text;
+    avs3dToastEl.hidden = false;
+    clearTimeout(avs3dToastTimer);
+    avs3dToastTimer = setTimeout(function () { avs3dToastEl.hidden = true; }, 8000);
   }
   // Workflow timeout countdown: the running workflow's -BatchTimeoutSec deadline per folder (xr_lists.json
   // deadlineMs, from the session registration). Counted against the PC clock (server "now"), so a headset
@@ -652,7 +743,13 @@
           loadIndex(indexOfName(curName) + 1, true);
           return;
         }
-        setLabel(p ? ("Waiting for " + leafName(p.item.name) + " to finish writing…") : "Waiting for the next segment…");
+        // Longer than a normal handover (~2 s): replay recent chunks instead of holding a frozen frame,
+        // the next one when a replay ends or fails; the new slot cuts in as soon as it is finished.
+        if (tries >= 3 && wantPlay && (!replay.active || video.ended) && startReplay()) {
+          setTimeout(step, 1000);
+          return;
+        }
+        if (!replay.active) setLabel(p ? ("Waiting for " + leafName(p.item.name) + " to finish writing…") : "Waiting for the next segment…");
         setTimeout(step, 1000);
       }).catch(function () {
         tries++;
@@ -676,6 +773,7 @@
     if (!video.src) loadIndex(index, true);
     else {
       applyRate();
+      markPlayIntent("launch");
       var p = video.play();
       if (p && typeof p.then === "function") {
         p.then(function () { refreshSphereShader(); }).catch(function () {});
@@ -769,8 +867,9 @@
       renderFileList();
     };
   }
-  function togglePlayPause() {
+  function togglePlayPause(source) {
     if (!video || !video.src) return;
+    markPlayIntent(source || "page");
     if (video.paused) {
       wantPlay = true;
       var p = video.play();
@@ -818,18 +917,18 @@
   function isXrChromeTarget(el) {
     if (!el || !el.closest) return false;
     return !!el.closest(
-      "#xr-transport, #xr-reopen, #overlay,"
+      "#xr-transport, #xr-reopen, #overlay, #xr-avs-panel,"
       + " .a-enter-vr, .a-enter-ar, .a-dialog, .a-modal, button, input, select, a, label"
     );
   }
-  if (playPauseBtn) playPauseBtn.onclick = function () { togglePlayPause(); };
+  if (playPauseBtn) playPauseBtn.onclick = function () { togglePlayPause("button"); };
   // Click / tap the scene (not chrome) toggles play/pause during playback.
   document.addEventListener("click", function (e) {
     if (overlay && overlay.style.display !== "none") return;
     if (isXrChromeTarget(e.target)) return;
     // The fullscreen <video> has native controls. A tap here would toggle twice.
     if (document.fullscreenElement === video) return;
-    togglePlayPause();
+    togglePlayPause("tap");
   });
   // Quest controller trigger (WebXR select) toggles play/pause in AR/VR.
   (function wireXrTriggerPlayPause() {
@@ -843,7 +942,12 @@
       var now = Date.now();
       if (now - lastMs < 280) return;
       lastMs = now;
-      togglePlayPause();
+      var src = "select";
+      try {
+        var input = ev && ev.inputSource;
+        if (input) src = (input.handedness || "?") + (input.hand ? " pinch" : " trigger");
+      } catch (eSrc) {}
+      togglePlayPause(src);
     }
     function unbind() {
       if (!boundSession) return;
@@ -931,8 +1035,24 @@
     syncTransportUI();
   });
   video.addEventListener("progress", syncTransportUI);
-  video.addEventListener("play", syncPlayPauseLabel);
-  video.addEventListener("pause", syncPlayPauseLabel);
+  // Play / pause record: what did it (the page's own reason within 1.5 s, else ended / exit-vr /
+  // native controls / external = Quest or the browser), so a pause nobody asked for shows up in
+  // playlist-xr-server.log. The native fullscreen controls are the user: they set wantPlay.
+  function playPauseSource() {
+    if (playIntent && Date.now() - playIntentMs < 1500) return playIntent;
+    if (video.ended) return "ended";
+    if (__xrDs.exiting || __xrDs.resumeAfterExit) return "exit-vr";
+    if (document.fullscreenElement === video) return "native-controls";
+    return "external";
+  }
+  function onPlayPause(e) {
+    syncPlayPauseLabel();
+    var source = playPauseSource();
+    if (source === "native-controls") wantPlay = e.type === "play";
+    try { xrLog("playback-" + e.type, playbackState({ source: source, wantPlay: wantPlay })); } catch (eL) {}
+  }
+  video.addEventListener("play", onPlayPause);
+  video.addEventListener("pause", onPlayPause);
   video.addEventListener("ended", function () {
     if (!activePlaylist().length) return;
     advanceLive();
@@ -955,8 +1075,9 @@
       ahead: bufferedAhead(),
       readyState: video.readyState,
       networkState: video.networkState,
-      name: (activePlaylist()[index] || {}).name
+      name: replay.active ? replay.active.name : (activePlaylist()[index] || {}).name
     };
+    if (replay.active) s.replay = true;
     for (var k in (extra || {})) s[k] = extra[k];
     return s;
   }
@@ -983,6 +1104,34 @@
   // that, and after 6 s it seeks to the same spot (a fresh Range request). A clip that still won't move
   // (slot rewritten before the server could snapshot it, short final cluster, audio/video tail mismatch)
   // never fires "ended": a 6 s stall within 8 s of the end, or 20 s anywhere, counts as the end.
+  // Paused while the page still wants to play (Quest / the browser paused it, e.g. another app took
+  // the audio): after 2 s, play again, at most 3 tries 2 s apart per pause. A user pause clears
+  // wantPlay, so it is never undone; an ended clip or an Exit VR teardown is left alone.
+  var autoResume = { sinceMs: 0, tries: 0, lastTryMs: 0 };
+  function autoResumeTick(now) {
+    var blocked = !wantPlay || !video.paused || video.ended || !video.src || advancing || seekDragging
+      || __xrDs.exiting || __xrDs.resumeAfterExit || document.fullscreenElement === video;
+    if (blocked) {
+      if (!video.paused) autoResume.tries = 0;
+      autoResume.sinceMs = 0;
+      return;
+    }
+    if (!autoResume.sinceMs) autoResume.sinceMs = now;
+    if (now - autoResume.sinceMs < 2000 || autoResume.tries >= 3 || now - autoResume.lastTryMs < 2000) return;
+    autoResume.tries++;
+    autoResume.lastTryMs = now;
+    var tries = autoResume.tries;
+    try { xrLog("playback-auto-resume", playbackState({ tries: tries, pausedMs: now - autoResume.sinceMs })); } catch (eL) {}
+    markPlayIntent("auto-resume");
+    try {
+      var p = video.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(function (e) {
+          try { xrLog("playback-auto-resume-failed", playbackState({ tries: tries, error: String(e) })); } catch (eL2) {}
+        });
+      }
+    } catch (eP) {}
+  }
   (function stallWatchdog() {
     var lastT = -1;
     var lastMoveMs = Date.now();
@@ -990,6 +1139,7 @@
     setInterval(function () {
       var now = Date.now();
       var cur = Number(video.currentTime) || 0;
+      autoResumeTick(now);
       if (!wantPlay || video.paused || advancing || !video.src || seekDragging) {
         lastT = cur;
         lastMoveMs = now;
@@ -1020,6 +1170,7 @@
         try { xrLog("playback-nudge", playbackState({ how: how, stalledMs: stalledMs })); } catch (eL) {}
         try {
           if (how === "pause-play") {
+            markPlayIntent("nudge");
             video.pause();
             var p = video.play();
             if (p && typeof p.catch === "function") p.catch(function () {});
@@ -1040,6 +1191,13 @@
     var err = video.error;
     try { xrLog("media-error", { name: item && item.name, code: err && err.code, msg: err && err.message, streak: errorStreak + 1 }); } catch (eL) {}
     if (!video.getAttribute("src")) return;  // src removed on purpose (home / mode switch)
+    if (replay.active) {
+      // A replay that will not load (its copy was pruned: 410): drop it; the wait loop tries the other.
+      var dead = replay.active;
+      replay.recent = replay.recent.filter(function (e) { return e !== dead; });
+      replay.active = null;
+      return;
+    }
     if (wantPlay && playlist.length && ++errorStreak <= 3) {
       setLabel("Could not play " + leafName(item && item.name) + " — moving to the next segment…");
       advanceLive();
@@ -1102,4 +1260,187 @@
     });
   })();
   refreshPlaylists();
+})();
+
+// StreamTo3D conversion settings (IPD frame stretch, detect scenes, stabilize eye views). The server keeps
+// them in streamto3d-avs-settings.json; Run-TranscodeFfmpeg.ps1 rewrites the clip's AVS and restarts the
+// export at the next minute segment, so a change shows from the segment after the one being written.
+(function () {
+  var panel = document.getElementById("xr-avs-panel");
+  if (!panel) return;
+  var URL_ = "xr_avs_settings.json";
+  var el = {
+    stretch: document.getElementById("xr-avs-stretch"),
+    stretchVal: document.getElementById("xr-avs-stretch-val"),
+    scene: document.getElementById("xr-avs-scene"),
+    sceneThr: document.getElementById("xr-avs-scene-thr"),
+    sceneThrVal: document.getElementById("xr-avs-scene-thr-val"),
+    stab: document.getElementById("xr-avs-stab"),
+    stabThr: document.getElementById("xr-avs-stab-thr"),
+    stabThrVal: document.getElementById("xr-avs-stab-thr-val"),
+    reset: document.getElementById("xr-avs-reset"),
+    close: document.getElementById("xr-avs-close"),
+    status: document.getElementById("xr-avs-status")
+  };
+  var state = null;
+  var editing = false;   // a slider is held: do not overwrite it from a poll
+  var saveTimer = 0;
+  var pollTimer = 0;
+  var sending = 0;
+
+  function stabText(v) { return v <= 0 ? "Full" : (v / 2) + "%"; }
+  function summary(v) {
+    if (!v) return "";
+    return "stretch " + v.frameStretch + "%, scenes "
+      + (v.sceneDetect ? v.sceneThreshold + "%" : "off") + ", stabilize "
+      + (v.stabilize ? stabText(v.stabilizeThreshold).toLowerCase() : "off");
+  }
+  function same(a, b) {
+    if (!a || !b) return false;
+    return ["frameStretch", "sceneDetect", "sceneThreshold", "stabilize", "stabilizeThreshold"].every(function (k) {
+      return Number(a[k]) === Number(b[k]);
+    });
+  }
+  // Times in the PC's local zone (server pcTimezone), not the headset's: a Quest left on UTC showed UTC.
+  function clock(t) {
+    var ms = typeof t === "number" ? t : new Date(t).getTime();
+    if (!isFinite(ms) || ms <= 0) return "";
+    var tz = (state && state.pcTimezone) || null;
+    if (!tz || typeof tz.offsetMin !== "number") return new Date(ms).toLocaleTimeString();
+    var s = new Date(ms + tz.offsetMin * 60000).toLocaleTimeString([], { timeZone: "UTC" });
+    return tz.name ? s + " " + tz.name : s;
+  }
+  function mmss(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  }
+  function labels() {
+    el.stretchVal.textContent = el.stretch.value + "%";
+    el.sceneThrVal.textContent = el.sceneThr.value + "%";
+    el.stabThrVal.textContent = stabText(Number(el.stabThr.value));
+    el.sceneThr.parentNode.classList.toggle("off", !el.scene.checked);
+    el.stabThr.parentNode.classList.toggle("off", !el.stab.checked);
+  }
+  function setStatus(text, cls) {
+    el.status.textContent = text;
+    el.status.className = cls || "";
+  }
+  function render() {
+    if (!state) return;
+    if (!state.available) {
+      setStatus("StreamTo3D.gui.template.avs has no settings labels: rebuild it from StreamTo3D 6.0.8+ GUI output.", "bad");
+      return;
+    }
+    var v = state.effective;
+    if (!editing && !saveTimer && !sending) {
+      el.stretch.value = v.frameStretch;
+      el.scene.checked = !!v.sceneDetect;
+      el.sceneThr.value = v.sceneThreshold;
+      el.stab.checked = !!v.stabilize;
+      el.stabThr.value = v.stabilizeThreshold;
+      labels();
+    }
+    var st = state.status || {};
+    var custom = Object.keys(state.overrides || {}).length > 0;
+    var lines = ["Template: " + summary(state.template) + (custom ? "" : " (in use)") + "."];
+    var cls = "";
+    if (!st.running) {
+      lines.push("No export running: applies when the next clip's export starts.");
+    } else if (st.state === "pending") {
+      lines.push("Saved. " + (st.workflow || "Export") + " restarts at the next minute segment with the new settings…");
+      cls = "warn";
+    } else if (same(st.values, v)) {
+      var fs = st.firstSegment;
+      lines.push((st.workflow || "Export") + " uses this from " + mmss(st.fromSec) + " of the clip"
+        + (st.slot >= 0 ? " (slot " + String(st.slot).padStart(2, "0") + ")" : "") + ", since " + clock(st.updatedUtc) + "."
+        + (fs && fs.name
+          ? " First segment with it: " + fs.name + " (finished " + clock(Number(fs.modifiedMs)) + "; tagged in the list)."
+          : (st.change ? " Its first segment is still being written." : "")));
+    } else {
+      lines.push("Saved. The export picks it up within a few seconds and switches at the next minute segment.");
+      cls = "warn";
+    }
+    setStatus(lines.join(" "), cls);
+  }
+  function load() {
+    return fetch(URL_, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      state = j;
+      render();
+    }).catch(function (e) { setStatus("Could not load settings: " + e, "bad"); });
+  }
+  function post(body) {
+    sending++;
+    return fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        sending--;
+        if (j && j.ok) { state = j; render(); }
+        else setStatus("Not saved: " + ((j && j.error) || "server error"), "bad");
+      })
+      .catch(function (e) { sending--; setStatus("Not saved: " + e, "bad"); });
+  }
+  function current() {
+    return {
+      frameStretch: Number(el.stretch.value),
+      sceneDetect: el.scene.checked ? 1 : 0,
+      sceneThreshold: Number(el.sceneThr.value),
+      stabilize: el.stab.checked ? 1 : 0,
+      stabilizeThreshold: Number(el.stabThr.value)
+    };
+  }
+  function queueSave() {
+    labels();
+    clearTimeout(saveTimer);
+    setStatus("Saving…", "warn");
+    saveTimer = setTimeout(function () {
+      saveTimer = 0;
+      // All back at the template's values = a reset (no overrides), so a later template rebuild applies.
+      var cur = current(), tpl = (state && state.template) || {};
+      var allTemplate = Object.keys(cur).every(function (k) { return Number(tpl[k]) === cur[k]; });
+      post(allTemplate ? { action: "reset" } : cur);
+    }, 500);
+  }
+  [el.stretch, el.sceneThr, el.stabThr].forEach(function (r) {
+    r.addEventListener("input", function () { editing = true; labels(); });
+    r.addEventListener("change", function () { editing = false; queueSave(); });
+    r.addEventListener("pointerup", function () { editing = false; });
+  });
+  [el.scene, el.stab].forEach(function (c) { c.addEventListener("change", queueSave); });
+  // -/+ : one step per tap (easier than dragging with a Quest controller); taps within 0.5 s save once.
+  Array.prototype.forEach.call(panel.querySelectorAll(".xr-avs-step"), function (b) {
+    b.addEventListener("click", function () {
+      var r = document.getElementById(b.getAttribute("data-for"));
+      if (!r) return;
+      var v = Number(r.value) + Number(b.getAttribute("data-step")) * (Number(r.step) || 1);
+      v = Math.min(Number(r.max), Math.max(Number(r.min), v));
+      if (v === Number(r.value)) return;
+      r.value = String(v);
+      editing = false;
+      queueSave();
+    });
+  });
+  el.reset.addEventListener("click", function () { clearTimeout(saveTimer); saveTimer = 0; editing = false; post({ action: "reset" }); });
+
+  function poll() {
+    clearTimeout(pollTimer);
+    if (panel.hidden) return;
+    load().then(function () { pollTimer = setTimeout(poll, 3000); });
+  }
+  function show(on) {
+    panel.hidden = !on;
+    if (on) poll(); else clearTimeout(pollTimer);
+  }
+  el.close.addEventListener("click", function () { show(false); });
+  Array.prototype.forEach.call(document.querySelectorAll(".xr-avs-open"), function (b) {
+    b.addEventListener("click", function (e) { e.stopPropagation(); show(panel.hidden); });
+  });
+  panel.addEventListener("click", function (e) { e.stopPropagation(); });
+  // A click outside the open panel closes it and goes no further (no play/pause toggle, no button under it).
+  // Capture phase, so it runs before the page's own click handlers. A pending save still goes out.
+  document.addEventListener("click", function (e) {
+    if (panel.hidden || panel.contains(e.target)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    show(false);
+  }, true);
 })();

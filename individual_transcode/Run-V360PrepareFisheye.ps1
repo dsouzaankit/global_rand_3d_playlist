@@ -21,7 +21,7 @@
   Output under M:\m1_media\3d_fullsbs_trans\fisheye_temp (scripts in individual_transcode\):
    - mezzanine pass 1: fisheye_temp\{base}.fisheye.frag.mp4 (av1_qsv 50M)
    - AVS (one at a time): fisheye_temp\avs\StreamTo3D.fisheye_temp.{sourceFile}.avs
-      (passthrough template; no StreamTo3D MDepan / motion stereo on fisheye mezzanine)
+      (StreamTo3D.gui.template.avs when present: GUI 2D->3D on the mezzanine; else passthrough template)
    - Each prepare run clears fisheye_temp media (mezzanine, avs, logs). Pass-2 overwrites 3d_op_00/3d_op_01 as 60s segments; chase alternates segment_start_number so short rounds still refresh both slots.
 
 .EXAMPLE
@@ -85,6 +85,7 @@ $prepareHeartbeatScript = Join-Path $thisScriptDir 'Get-FisheyePrepareHeartbeat.
 if (Test-Path -LiteralPath $prepareHeartbeatScript -PathType Leaf) {
     . $prepareHeartbeatScript
 }
+. (Join-Path $thisScriptDir 'StreamTo3DGuiTemplate.ps1')
 $resolveStdMediaScript = Join-Path $thisScriptDir 'Resolve-StandardizedMediaPath.ps1'
 if (Test-Path -LiteralPath $resolveStdMediaScript -PathType Leaf) {
     . $resolveStdMediaScript
@@ -523,7 +524,7 @@ function Resolve-TemplatePath {
     if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
         return [System.IO.Path]::GetFullPath($ExplicitPath)
     }
-    $fisheyeCandidate = Join-Path $ScriptDir 'StreamTo3D.fisheye_temp.template.avs'
+    $fisheyeCandidate = Join-Path $ScriptDir 'passthrough_sbs.template.avs'
     if (Test-Path -LiteralPath $fisheyeCandidate) {
         return [System.IO.Path]::GetFullPath($fisheyeCandidate)
     }
@@ -642,8 +643,11 @@ function Export-AvsFromFisheyeTemplate {
         [string] $FragMediaFullPath,
         [string] $AvsOutFullPath,
         [string] $SourceMediaFullPath = '',
-        [string] $FfprobeExe = ''
+        [string] $FfprobeExe = '',
+        [switch] $PassthroughOnly
     )
+    # Prefers StreamTo3D.gui.template.avs (StreamTo3D GUI output) via StreamTo3DGuiTemplate.ps1;
+    # $TemplatePath (passthrough) is used when that is missing or the mezzanine is already full SBS.
     if (-not (Test-Path -LiteralPath $TemplatePath)) {
         throw "Template not found: $TemplatePath"
     }
@@ -661,10 +665,22 @@ function Export-AvsFromFisheyeTemplate {
         $fpsNum = $fpsParts.Num
         $fpsDen = $fpsParts.Den
     }
+    $fragPath = [System.IO.Path]::GetFullPath($FragMediaFullPath)
+    if (-not $PassthroughOnly) {
+        # Mezzanine may still be tiny at export time; fall back to the source frame shape.
+        $dims = Get-VideoStreamDimensionsForTemplate -MediaPath $fragPath -FfprobeExe $FfprobeExe
+        if ($null -eq $dims -and -not [string]::IsNullOrWhiteSpace($SourceMediaFullPath)) {
+            $dims = Get-VideoStreamDimensionsForTemplate -MediaPath $SourceMediaFullPath -FfprobeExe $FfprobeExe
+        }
+        $w = if ($null -ne $dims) { $dims.Width } else { 0 }
+        $h = if ($null -ne $dims) { $dims.Height } else { 0 }
+        $guiAvs = Export-StreamTo3DGuiAvs -MediaFullPath $fragPath -AvsOutFullPath $AvsOutFullPath `
+            -FpsNum $fpsNum -FpsDen $fpsDen -Width $w -Height $h
+        if ($null -ne $guiAvs) { return }
+    }
     $qsvFps = ConvertTo-QsvIntegerFrameRateFraction -Num $fpsNum -Den $fpsDen
     $fpsNum = $qsvFps.Num
     $fpsDen = $qsvFps.Den
-    $fragPath = [System.IO.Path]::GetFullPath($FragMediaFullPath)
     $avsContent = $template.Replace($placeholder, $fragPath)
     $avsContent = $avsContent.Replace('StreamTo3D_fps_num=30000', "StreamTo3D_fps_num=$fpsNum")
     $avsContent = $avsContent.Replace('StreamTo3D_fps_den=1001', "StreamTo3D_fps_den=$fpsDen")
@@ -674,6 +690,8 @@ function Export-AvsFromFisheyeTemplate {
     }
     [IO.File]::WriteAllText($AvsOutFullPath, $avsContent, [Text.UTF8Encoding]::new($false))
     Write-Host "Exported AVS ($count x '$placeholder' -> frag path; fps ${fpsNum}/${fpsDen}): $AvsOutFullPath"
+    $why = if ($PassthroughOnly) { '-PassthroughOnly' } else { Get-StreamTo3DGuiSkipReason }
+    Write-AvsTemplateChoice -TemplatePath $TemplatePath -Reason $why
 }
 
 function ConvertTo-QsvIntegerFrameRateFraction {
@@ -694,6 +712,29 @@ function ConvertTo-QsvIntegerFrameRateFraction {
         if ($snapped -gt 120) { $snapped = 120 }
     }
     return @{ Num = [int64]$snapped; Den = 1L }
+}
+
+function Get-VideoStreamDimensionsForTemplate {
+    param(
+        [string] $MediaPath,
+        [string] $FfprobeExe
+    )
+    if ([string]::IsNullOrWhiteSpace($MediaPath) -or -not (Test-Path -LiteralPath $MediaPath)) { return $null }
+    if (-not $FfprobeExe -or -not (Test-Path -LiteralPath $FfprobeExe)) { return $null }
+    $prevEap = $ErrorActionPreference
+    $raw = $null
+    try {
+        $ErrorActionPreference = 'SilentlyContinue'
+        $raw = & $FfprobeExe -v error -select_streams v:0 -show_entries stream=width,height `
+            -of csv=p=0:s=x -- $MediaPath 2>$null
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $s = if ($null -eq $raw) { '' } else { ([string]($raw | Select-Object -First 1)).Trim() }
+    if ($s -notmatch '^(\d+)x(\d+)$') { return $null }
+    $w = [int]$Matches[1]; $h = [int]$Matches[2]
+    if ($w -le 0 -or $h -le 0) { return $null }
+    return @{ Width = $w; Height = $h }
 }
 
 function Get-VideoFrameRateFraction {
@@ -1064,30 +1105,23 @@ function Invoke-FisheyePass2TranscodePass {
     }
 }
 
-function Invoke-FisheyePass2DlnaTailRefresh {
+function Complete-FisheyePass2DlnaSlots {
+    <#
+    .SYNOPSIS
+      End of the chase: rounds alternate 3d_op_00 / 3d_op_01, so after two or more rounds both slots
+      already hold this clip's last two chunks. Only a clip done in one round leaves the other slot on
+      the previous clip: copy that round's slot onto it (no re-encode, so the clip is not played again).
+    #>
     param(
-        [string] $AvsFullPath,
-        [string] $TranscodeScriptPath,
-        [double] $MezzanineDurationSec,
+        [int] $WrittenRounds,
+        [int] $LastSlot,
         [double] $LastRoundProgressSec
     )
-    if ($MezzanineDurationSec -le 0) { return }
-    $tailSpanSec = [Math]::Min(120.0, $MezzanineDurationSec)
-    $seekSec = [Math]::Max(0.0, $MezzanineDurationSec - $tailSpanSec)
-    $seekMs = [int64][Math]::Floor($seekSec * 1000.0)
-    Write-Host ''
-    Write-Host ("Pass-2 DLNA tail refresh: last round wrote ~{0}s (<60s leaves one 3d_op slot stale); re-encoding {1}s from seek {2}s to refresh both 3d_op_00/3d_op_01" -f `
-        [math]::Round($LastRoundProgressSec, 2), [math]::Round($tailSpanSec, 2), [math]::Round($seekSec, 2))
-    $ec = Invoke-FisheyePass2TranscodePass -AvsFullPath $AvsFullPath -TranscodeScriptPath $TranscodeScriptPath `
-        -SeekMs $seekMs
-    if ($ec -eq 130) {
-        throw 'Launcher parent closed during pass-2 DLNA tail refresh.'
-    }
-    if ($ec -ne 0) {
-        Write-Warning "Pass-2 DLNA tail refresh exited with code $ec (3d_op segments may still be partially stale)."
-    } else {
-        Write-Host 'Pass-2 DLNA tail refresh finished (both segment slots should match clip end).'
-    }
+    if ($WrittenRounds -ne 1) { return }
+    if (-not (Get-Command Copy-DlnaWrapSlotIfShortClip -ErrorAction SilentlyContinue)) { return }
+    if ([string]::IsNullOrWhiteSpace($segmentOutputRootFull)) { return }
+    [void](Copy-DlnaWrapSlotIfShortClip -Directory $segmentOutputRootFull -Suffix $script:SegmentNameSuffix `
+        -OutputDurationSec $LastRoundProgressSec -StartNumber $LastSlot)
 }
 
 function Invoke-FisheyePass2ChaseLoop {
@@ -1113,6 +1147,8 @@ function Invoke-FisheyePass2ChaseLoop {
     $round = 0
     $staleWaits = 0
     $lastEncodedSec = 0.0
+    $writtenRounds = 0
+    $lastWrittenSlot = 0
 
     Write-Host "Pass-2 chase loop: resume state $stateFile"
     while ($true) {
@@ -1167,6 +1203,8 @@ function Invoke-FisheyePass2ChaseLoop {
         $progressSec = $lastEncodedSec - $seekStartSec
         if ($progressSec -ge 0.5) {
             $lastRoundProgressSec = $progressSec
+            $writtenRounds++
+            $lastWrittenSlot = $segmentStart
         }
         if ($ec -eq $script:ExitCodeWorkflowTimeout) {
             if ($progressSec -ge 0.5) {
@@ -1215,11 +1253,8 @@ function Invoke-FisheyePass2ChaseLoop {
 
     Write-Host "Pass-2 chase loop finished after $round round(s); last encoded ~$([math]::Round($lastEncodedSec, 2))s"
 
-    $mezzDurFinal = Get-SafeFfprobeDurationSeconds -MediaPath $MezzanineFullPath -FfprobeExe $FfprobeExe
-    if ($null -ne $mezzDurFinal -and $mezzDurFinal -gt 0 -and $lastRoundProgressSec -gt 0 -and $lastRoundProgressSec -lt 60) {
-        Invoke-FisheyePass2DlnaTailRefresh -AvsFullPath $AvsFullPath -TranscodeScriptPath $TranscodeScriptPath `
-            -MezzanineDurationSec $mezzDurFinal -LastRoundProgressSec $lastRoundProgressSec
-    }
+    Complete-FisheyePass2DlnaSlots -WrittenRounds $writtenRounds -LastSlot $lastWrittenSlot `
+        -LastRoundProgressSec $lastRoundProgressSec
 }
 
 function Get-FisheyeChaseLogPaths {
@@ -1551,7 +1586,10 @@ try {
     Write-Host "Fisheye root:   $fisheyeOutputRootFull"
     Write-Host "Mezzanine:      $fragFile (av1_qsv ${MezzanineVideoBitrateMbps}M pass 1)"
     Write-Host "AVS output:     $avsFile"
-    Write-Host "Template:       $TemplatePath"
+    $guiTemplateNote = Resolve-StreamTo3DGuiTemplatePath -ScriptDir $thisScriptDir
+    if ([string]::IsNullOrWhiteSpace($guiTemplateNote)) { $guiTemplateNote = '(missing)' }
+    Write-Host "GUI template:   $guiTemplateNote"
+    Write-Host "Fallback tmpl:  $TemplatePath (already full SBS / GUI template missing)"
     Write-Host "V360 script:    $FisheyeV360Script"
     if ($runAutoChase) {
         if ($ChaseSync) {

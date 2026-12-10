@@ -19,6 +19,10 @@
   Wi-Fi, Quest Browser, the control page host, the cleanup) is the quest_tools repo. Never fails
   the workflow: a missing quest_tools / pwsh only prints a line.
 
+  It also turns the laptop's RGB webcam off for the workflow (Invoke-PlaylistRgbWebcam.ps1 -Hold;
+  shared windows_tools\Set-RgbWebcam.ps1), whether or not the Quest session is on.
+  Webcam off: $env:PLAYLIST_RGB_WEBCAM = '0', or "rgbWebcamOff": false in quest\playlist-quest.json
+
   Off:   $env:PLAYLIST_QUEST_SESSION = '0', or "session": false in quest\playlist-quest.json
   Repo:  $env:QUEST_TOOLS_REPO = '<path to quest_tools>'  (default <scripts root>\quest_tools)
   Log:   %TEMP%\loopsegments-quest-lantab.log  ("Playlist session:" / "Playlist stop:" lines)
@@ -47,6 +51,17 @@ function Get-PlaylistHookSetting {
     }
     return $null
 }
+
+# RGB webcam off while the workflow runs (Windows Hello IR face unlock in low light), before and
+# independent of the Quest session below. Never fails the workflow; Invoke-DlnaWorkflowQuitCleanup
+# releases it (PLAYLIST_RGB_WEBCAM_HOLDER_PID, this process only).
+try {
+    $rgbHook = Join-Path $PSScriptRoot 'Invoke-PlaylistRgbWebcam.ps1'
+    if (Test-Path -LiteralPath $rgbHook -PathType Leaf) {
+        & $rgbHook -Hold -WorkflowPid $WorkflowPid -WorkflowName $WorkflowName
+        $env:PLAYLIST_RGB_WEBCAM_HOLDER_PID = [string]$WorkflowPid
+    }
+} catch { Write-Host "RGB webcam: skipped ($($_.Exception.Message))." }
 
 try {
     if ($env:PLAYLIST_QUEST_SESSION -eq '0') {
@@ -83,6 +98,12 @@ try {
     if ((Get-PlaylistHookSetting -Files @($playlistCfg, $legacyCfg) -Keys @('session', 'questPlaylistSession')) -eq $false) {
         Write-Host 'Quest session: off (session=false).'
         return
+    }
+    # PC Wi-Fi first (a whitelisted AP, quest_tools' wifiWhitelist "5pmY" / "3pKe", when one is in range), in this window and waited for
+    # (about 15 s scan + up to pcWifiConnectWaitSec), so the session's network checks see where it ends up.
+    $wifiScript = Join-Path $PSScriptRoot 'quest\Connect-PlaylistPcWifi.ps1'
+    if (Test-Path -LiteralPath $wifiScript -PathType Leaf) {
+        try { & $pwsh -NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File $wifiScript } catch { Write-Host "Playlist Wi-Fi: $($_.Exception.Message)" }
     }
     # Invoke-LeafFfmpegControl.ps1 quit cleanup closes the XR page first (this process only).
     $env:PLAYLIST_QUEST_SESSION_PID = [string]$WorkflowPid

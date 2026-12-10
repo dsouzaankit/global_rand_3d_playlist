@@ -549,6 +549,17 @@ function Close-PlaylistQuestXrBeforeQuit {
     }
 }
 
+# RGB webcam hold (Start-PlaylistQuestSession.ps1 sets PLAYLIST_RGB_WEBCAM_HOLDER_PID to the workflow
+# PID): release it at quit. Back on only when no other workflow / the Loop Segments companion still
+# holds it. Only in the workflow process itself; never throws.
+function Release-PlaylistRgbWebcamOnQuit {
+    if ([string]$env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ne [string]$PID) { return }
+    Remove-Item Env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ErrorAction SilentlyContinue
+    $hook = Join-Path $PSScriptRoot 'Invoke-PlaylistRgbWebcam.ps1'
+    if (-not (Test-Path -LiteralPath $hook -PathType Leaf)) { return }
+    try { & $hook -Release -WorkflowPid $PID } catch { Write-Host "RGB webcam: release skipped ($($_.Exception.Message))." }
+}
+
 function Invoke-DlnaWorkflowQuitCleanup {
     <#
     .SYNOPSIS
@@ -574,6 +585,7 @@ function Invoke-DlnaWorkflowQuitCleanup {
     $subst = $null
     if (-not $DryRun.IsPresent) {
         Close-PlaylistQuestXrBeforeQuit
+        Release-PlaylistRgbWebcamOnQuit
         try {
             Sync-SkyboxDlnaShareMapping -ExpectedRoot $script:DlnaSegmentRootPreferred -Removed
         } catch {
@@ -1887,9 +1899,45 @@ function Resume-LeafFfmpegExport {
     return $false
 }
 
+# Pending pause (start pause, or Space while no export runs): $global so every script scope in this
+# process sees it (the batch, and a prepare script run inline that dot-sources this file again).
+function Set-LeafFfmpegPauseArmed {
+    param([bool] $Armed)
+    $global:PlaylistLeafPauseArmed = $Armed
+    $global:PlaylistLeafPauseCheckedAt = [datetime]::MinValue
+}
+
+function Test-LeafFfmpegPauseArmed {
+    return [bool](Get-Variable -Name PlaylistLeafPauseArmed -Scope Global -ValueOnly -ErrorAction SilentlyContinue)
+}
+
+function Invoke-LeafFfmpegArmedPause {
+    # Called from the key polls: once an export ffmpeg is running, suspend it (checked about once a second).
+    if (-not (Test-LeafFfmpegPauseArmed)) { return $false }
+    $last = Get-Variable -Name PlaylistLeafPauseCheckedAt -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+    if ($last -is [datetime] -and ([datetime]::UtcNow - $last).TotalMilliseconds -lt 1000) { return $false }
+    $global:PlaylistLeafPauseCheckedAt = [datetime]::UtcNow
+    if (@(Get-LeafFfmpegProcessIds).Count -lt 1) { return $false }
+    if (-not (Suspend-LeafFfmpegExport)) { return $false }
+    Set-LeafFfmpegPauseArmed -Armed $false
+    Write-Host '[leaf-export] Paused as soon as it started (pending pause) - press Space to resume.' -ForegroundColor Yellow
+    return $true
+}
+
 function Toggle-LeafFfmpegExportSuspend {
+    if (Test-LeafFfmpegPauseArmed) {
+        Set-LeafFfmpegPauseArmed -Armed $false
+        Write-Host '[leaf-export] Pending pause dropped - the export runs as soon as it starts.'
+        return $true
+    }
     if ($script:LeafFfmpegExportSuspended) {
         return (Resume-LeafFfmpegExport)
+    }
+    if (@(Get-LeafFfmpegProcessIds).Count -lt 1) {
+        # No export yet (pass-1 / between chase rounds): pause it as soon as it starts.
+        Set-LeafFfmpegPauseArmed -Armed $true
+        Write-Host '[leaf-export] No DLNA export running yet - it pauses as soon as it starts (Space again cancels).'
+        return $true
     }
     return (Suspend-LeafFfmpegExport)
 }
@@ -1944,6 +1992,22 @@ function Resolve-FfmpegExecutable {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
         if ($cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source) -and (Test-Path -LiteralPath $cmd.Source -PathType Leaf)) {
             return $cmd.Source
+        }
+    }
+    # Fallback: StreamTo3D's bundled ffmpeg. Its folder name carries the version
+    # (ffmpeg-9.0.2-essentials_build), so a StreamTo3D update leaves a stale PATH entry.
+    foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ([string]::IsNullOrWhiteSpace($pf)) { continue }
+        $toolsDir = [System.IO.Path]::Combine($pf, 'StreamTo3D', 'tools', 'FFmpeg')
+        if (-not (Test-Path -LiteralPath $toolsDir -PathType Container)) { continue }
+        $bundled = Get-ChildItem -LiteralPath $toolsDir -Directory -Filter 'ffmpeg-*' -ErrorAction SilentlyContinue |
+            Sort-Object -Property LastWriteTime -Descending |
+            ForEach-Object { [System.IO.Path]::Combine($_.FullName, 'bin', 'ffmpeg.exe') } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+        if ($bundled) {
+            Write-Warning "ffmpeg not on PATH; using StreamTo3D bundled ffmpeg: $bundled (update PATH to silence this)"
+            return $bundled
         }
     }
     return $null
@@ -2034,6 +2098,7 @@ function Invoke-TranscodeConsoleKeyPoll {
         [switch] $AllowEnterCancel,
         [ref] $EnterCancel
     )
+    [void](Invoke-LeafFfmpegArmedPause)
     if ($AllowEnterCancel -and (Get-Command Invoke-BatchConsoleControlPoll -ErrorAction SilentlyContinue)) {
         $cancelled = $false
         $action = Invoke-BatchConsoleControlPoll -CancelledByEnter ([ref]$cancelled)
@@ -2089,6 +2154,20 @@ function Invoke-TranscodeConsoleKeyPoll {
         }
     } catch { }
     return $false
+}
+
+function Enable-WorkflowStartPause {
+    # Workflow start: arm a pending pause of the leaf DLNA export. The run itself goes on (pass-1
+    # mezzanine, prepare, ...); the export ffmpeg (3d_op_*) is suspended as soon as it appears, and
+    # Space resumes it as usual. Space before the export starts drops the pending pause. Skipped with
+    # $env:PLAYLIST_START_PAUSED = '0', or when this console has no keyboard input (nothing could resume).
+    param([string] $Label = 'Workflow')
+    if ($env:PLAYLIST_START_PAUSED -eq '0') { return $false }
+    try { if ([Console]::IsInputRedirected) { return $false } } catch { return $false }
+    if (-not [Environment]::UserInteractive) { return $false }
+    Set-LeafFfmpegPauseArmed -Armed $true
+    Write-Host "$Label starts paused: the leaf export pauses as soon as it starts (pass-1 keeps running); Space resumes. PLAYLIST_START_PAUSED=0 skips this." -ForegroundColor Yellow
+    return $true
 }
 
 function Wait-SleepOrEnter {

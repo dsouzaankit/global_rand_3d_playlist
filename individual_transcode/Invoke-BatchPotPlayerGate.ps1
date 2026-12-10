@@ -953,6 +953,8 @@ function Test-BatchConsoleCancelKeyPressed {
 
 function Invoke-BatchConsoleControlPoll {
     param([ref] $CancelledByEnter)
+    # Pending leaf-export pause (start pause / Space with no export yet): applied once the export runs.
+    if (Get-Command Invoke-LeafFfmpegArmedPause -ErrorAction SilentlyContinue) { [void](Invoke-LeafFfmpegArmedPause) }
     if (Initialize-BatchConsoleKeyPollNative) {
         try {
             if ([BatchConsoleKeyPollNative]::TryConsumeEnterKeyPress()) {

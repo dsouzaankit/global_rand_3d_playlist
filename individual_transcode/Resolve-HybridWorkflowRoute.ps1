@@ -7,6 +7,10 @@
   As-is (stream-copy like 3d_loop_segments) when resolution reference pixels >
   asisAboveReferencePx from hybrid_workflow.json (default 2048 = 2K):
     SBS (width >= 2*height): coded width; otherwise longer edge.
+  Up to sbsContentCheckMaxReferencePx (default 3840 = 4K; 0 = off) the picture decides: left/right
+  and top/bottom halves are compared with SSIM over ~6 s from 40% into the clip; best >=
+  sbsContentMinSsim (default 0.75) = 3D -> as-is, else 2D -> bitrate route below. If the check
+  cannot run the clip stays as-is. Above that bound: as-is without a check.
   Else flat when bitrate below flatNonHevcAv1MaxKbps (default 4000) for non-HEVC/AV1,
   or below flatHevcAv1MaxKbps (default 2000) for HEVC/AV1.
   Otherwise fisheye. If bitrate cannot be probed: defaultKindWhenBitrateUnknown (default fisheye).
@@ -15,11 +19,15 @@
   Bitrate prefers format=bit_rate; falls back to video stream bit_rate when format is missing.
 #>
 
+. (Join-Path $PSScriptRoot 'StreamTo3DGuiTemplate.ps1')
+
 $script:HybridAsisAboveReferencePxDefault = 2048
 $script:HybridFlatNonHevcAv1MaxKbpsDefault = 4000
 $script:HybridFlatHevcAv1MaxKbpsDefault = 2000
 $script:HybridDefaultKindWhenBitrateUnknownDefault = 'fisheye'
 $script:HybridAsisSegmentSuffixDefault = 'LR_180'
+$script:HybridSbsContentCheckMaxReferencePxDefault = 3840
+$script:HybridSbsContentMinSsimDefault = 0.75
 $script:HybridWorkflowConfigCached = $null
 $script:HybridWorkflowConfigSource = ''
 # Back-compat aliases used by Get-HybridAsisAboveReferencePx
@@ -158,6 +166,119 @@ function Get-HybridResolutionReferencePixels {
     return $Height
 }
 
+function Get-HybridMediaDurationSec {
+    param(
+        [string] $MediaPath,
+        [string] $FfprobeExe
+    )
+    $raw = Invoke-HybridFfprobeOutput -FfprobeExe $FfprobeExe -ArgumentList @(
+        '-v', 'error', '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1', '--', $MediaPath
+    )
+    $s = if ($null -eq $raw) { '' } else { ([string]$raw).Trim() }
+    $d = 0.0
+    if (-not [double]::TryParse($s, [System.Globalization.NumberStyles]::Float,
+            [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $null }
+    if ($d -le 0) { return $null }
+    return $d
+}
+
+function Get-HybridHalfFrameSsim {
+    <#
+    .SYNOPSIS
+      SSIM (All) between the two halves of the frame over a short sample: Layout 'LR' compares
+      left vs right, 'TB' top vs bottom. Halves are scaled to 128x72 (blurs out parallax, keeps layout) and sampled at 2 fps.
+      Returns $null when ffmpeg fails or prints no SSIM line.
+    #>
+    param(
+        [string] $MediaPath,
+        [string] $FfmpegExe,
+        [ValidateSet('LR', 'TB')] [string] $Layout,
+        [double] $StartSec,
+        [double] $SampleSec
+    )
+    $crops = if ($Layout -eq 'LR') {
+        'crop=iw/2:ih:0:0', 'crop=iw/2:ih:iw/2:0'
+    } else {
+        'crop=iw:ih/2:0:0', 'crop=iw:ih/2:0:ih/2'
+    }
+    $graph = ("[0:v]fps=2,split[a][b];[a]{0},scale=128:72[l];[b]{1},scale=128:72[r];[l][r]ssim" -f $crops[0], $crops[1])
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $ffArgs = @(
+        '-hide_banner', '-nostdin', '-ss', $StartSec.ToString('0.###', $inv),
+        '-t', $SampleSec.ToString('0.###', $inv), '-i', $MediaPath, '-an', '-sn', '-dn',
+        '-filter_complex', $graph, '-f', 'null', '-'
+    )
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $out = & $FfmpegExe @ffArgs 2>&1 | ForEach-Object { [string]$_ }
+    } catch {
+        return $null
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    foreach ($line in @($out)) {
+        if ($line -match 'SSIM .*All:([0-9.]+)') {
+            return [double]::Parse($Matches[1], $inv)
+        }
+    }
+    return $null
+}
+
+function Test-HybridStereoContent {
+    <#
+    .SYNOPSIS
+      Decide from the picture whether a clip is already 3D (SBS or top-bottom): both eyes show
+      nearly the same image, so the matching halves score a high SSIM; 2D halves do not.
+      Samples SampleSec seconds from 40% into the clip. IsStereo is $null when no SSIM could be read.
+    #>
+    param(
+        [string] $MediaPath,
+        [string] $FfmpegExe,
+        [string] $FfprobeExe,
+        [double] $MinSsim,
+        [double] $SampleSec = 6
+    )
+    $start = 0.0
+    $dur = Get-HybridMediaDurationSec -MediaPath $MediaPath -FfprobeExe $FfprobeExe
+    if ($null -ne $dur) {
+        $start = [Math]::Max(0.0, [Math]::Min($dur * 0.4, $dur - $SampleSec))
+    }
+    $lr = Get-HybridHalfFrameSsim -MediaPath $MediaPath -FfmpegExe $FfmpegExe -Layout LR -StartSec $start -SampleSec $SampleSec
+    $tb = Get-HybridHalfFrameSsim -MediaPath $MediaPath -FfmpegExe $FfmpegExe -Layout TB -StartSec $start -SampleSec $SampleSec
+    $isStereo = $null
+    $layout = ''
+    if ($null -ne $lr -or $null -ne $tb) {
+        $lrv = if ($null -eq $lr) { -1.0 } else { $lr }
+        $tbv = if ($null -eq $tb) { -1.0 } else { $tb }
+        $best = [Math]::Max($lrv, $tbv)
+        $isStereo = ($best -ge $MinSsim)
+        if ($isStereo) { $layout = if ($lrv -ge $tbv) { 'SBS' } else { 'TB' } }
+    }
+    return @{
+        IsStereo = $isStereo
+        Layout   = $layout
+        SsimLR   = $lr
+        SsimTB   = $tb
+        StartSec = $start
+    }
+}
+
+function Get-HybridFfmpegExePath {
+    param([string] $FfprobeExe = '')
+    if (-not [string]::IsNullOrWhiteSpace($FfprobeExe)) {
+        $dir = [System.IO.Path]::GetDirectoryName($FfprobeExe)
+        if (-not [string]::IsNullOrWhiteSpace($dir)) {
+            $candidate = Join-Path $dir 'ffmpeg.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+    $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
 function Get-HybridWorkflowConfigCandidates {
     param(
         [string] $MediaFullPath = '',
@@ -253,6 +374,8 @@ function Get-HybridWorkflowConfigDefaults {
         FlatHevcAv1MaxKbps             = [int]$script:HybridFlatHevcAv1MaxKbpsDefault
         DefaultKindWhenBitrateUnknown  = [string]$script:HybridDefaultKindWhenBitrateUnknownDefault
         AsisSegmentSuffix              = [string]$script:HybridAsisSegmentSuffixDefault
+        SbsContentCheckMaxReferencePx  = [int]$script:HybridSbsContentCheckMaxReferencePxDefault
+        SbsContentMinSsim              = [double]$script:HybridSbsContentMinSsimDefault
         Source                         = 'defaults'
     }
 }
@@ -318,6 +441,23 @@ function Read-HybridWorkflowConfigFromFile {
             $suf = ConvertTo-HybridSegmentSuffix -Raw $doc.$key
             if ($null -ne $suf) { $cfg.AsisSegmentSuffix = $suf; $any = $true }
             break
+        }
+    }
+
+    if ($null -ne $doc.PSObject.Properties['sbsContentCheckMaxReferencePx'] -and $null -ne $doc.sbsContentCheckMaxReferencePx) {
+        $raw = [string]$doc.sbsContentCheckMaxReferencePx
+        if ($raw.Trim() -eq '0') {
+            $cfg.SbsContentCheckMaxReferencePx = 0; $any = $true
+        } else {
+            $maxPx = ConvertTo-HybridPositiveInt -Raw $doc.sbsContentCheckMaxReferencePx -LabelMap @{ '2k' = 2048; '4k' = 3840 }
+            if ($null -ne $maxPx) { $cfg.SbsContentCheckMaxReferencePx = [int]$maxPx; $any = $true }
+        }
+    }
+    if ($null -ne $doc.PSObject.Properties['sbsContentMinSsim'] -and $null -ne $doc.sbsContentMinSsim) {
+        $ssim = 0.0
+        if ([double]::TryParse([string]$doc.sbsContentMinSsim, [System.Globalization.NumberStyles]::Float,
+                [System.Globalization.CultureInfo]::InvariantCulture, [ref]$ssim) -and $ssim -gt 0 -and $ssim -le 1) {
+            $cfg.SbsContentMinSsim = $ssim; $any = $true
         }
     }
 
@@ -462,12 +602,37 @@ function Resolve-HybridWorkflowRoute {
     $reason = ''
     $suffix = 'LR_180_FISHEYE'
 
+    # Between asisAboveReferencePx and sbsContentCheckMaxReferencePx (default 2K < ref <= 4K): the
+    # frame shape cannot tell 4K 2D from 3K SBS / Half-SBS 4K, so compare the halves of the picture.
+    # 3D -> as-is; 2D -> bitrate route below; check failed -> as-is (previous behaviour).
+    $contentMaxPx = [int]$cfg.SbsContentCheckMaxReferencePx
+    $minSsim = [double]$cfg.SbsContentMinSsim
+    $stereo = $null
+    $contentNote = ''
+    if ($null -ne $refPx -and $refPx -gt $over2kPx -and $contentMaxPx -gt 0 -and $refPx -le $contentMaxPx) {
+        $ffmpegExe = Get-HybridFfmpegExePath -FfprobeExe $FfprobeExe
+        if (-not [string]::IsNullOrWhiteSpace($ffmpegExe)) {
+            $stereo = Test-HybridStereoContent -MediaPath $full -FfmpegExe $ffmpegExe -FfprobeExe $FfprobeExe -MinSsim $minSsim
+        }
+        $fmtSsim = { param($v) if ($null -eq $v) { 'n/a' } else { $v.ToString('0.000', [System.Globalization.CultureInfo]::InvariantCulture) } }
+        $contentNote = if ($null -eq $stereo -or $null -eq $stereo.IsStereo) {
+            'half-frame SSIM check failed'
+        } else {
+            ("half-frame SSIM LR={0} TB={1} (3D >= {2})" -f (& $fmtSsim $stereo.SsimLR), (& $fmtSsim $stereo.SsimTB), $minSsim)
+        }
+    }
+    $contentSays2D = ($null -ne $stereo -and $stereo.IsStereo -eq $false)
+
     # Above configured reference px: stream-copy remux like 3d_loop_segments (skip flat/fisheye encode).
-    if ($null -ne $refPx -and $refPx -gt $over2kPx) {
+    if ($null -ne $refPx -and $refPx -gt $over2kPx -and -not $contentSays2D) {
         $kind = 'asis'
         $suffix = $asisSuffix
         $reason = ("resolution {0} ref={1}px > {2} ({3}) -> stream-copy like 3d_loop_segments" -f `
             $dimLabel, $refPx, $over2kPx, $thresholdSource)
+        if ($contentNote -ne '') {
+            $what = if ($null -ne $stereo -and $stereo.IsStereo) { "3D $($stereo.Layout)" } else { 'kept as-is' }
+            $reason += ("; {0} -> {1}" -f $contentNote, $what)
+        }
     } elseif ($null -eq $bps) {
         $kind = $unknownKind
         if ($kind -eq 'asis') {
@@ -501,6 +666,11 @@ function Resolve-HybridWorkflowRoute {
         }
     }
 
+    if ($contentSays2D) {
+        $reason = ("resolution {0} ref={1}px in ({2}, {3}] but {4} -> 2D; {5}" -f `
+            $dimLabel, $refPx, $over2kPx, $contentMaxPx, $contentNote, $reason)
+    }
+
     return @{
         Kind                          = $kind
         Suffix                        = $suffix
@@ -518,6 +688,11 @@ function Resolve-HybridWorkflowRoute {
         FlatHevcAv1MaxKbps            = $flatHevcKbps
         DefaultKindWhenBitrateUnknown = $unknownKind
         AsisSegmentSuffix             = $asisSuffix
+        SbsContentCheckMaxReferencePx = $contentMaxPx
+        SbsContentMinSsim             = $minSsim
+        SsimLR                        = if ($null -ne $stereo) { $stereo.SsimLR } else { $null }
+        SsimTB                        = if ($null -ne $stereo) { $stereo.SsimTB } else { $null }
+        ContentIsStereo               = if ($null -ne $stereo) { $stereo.IsStereo } else { $null }
         ConfigSource                  = [string]$cfg.Source
         Reason                        = $reason
         MediaPath                     = $full
@@ -586,9 +761,12 @@ function Get-FlatTempAvsFileName {
 function Export-FlatPassthroughAvsFromTemplate {
     <#
     .SYNOPSIS
-      Build a flat Full-SBS AVS from StreamTo3D.fisheye_temp.template.avs (no StreamTo3D GUI).
-      Placeholder StreamTo3D_input.mp4 -> source media; mono/narrow frames are StackHorizontal-duplicated to SBS.
-      DirectShowSource has no fps=/convertfps (graph FRC blends). AssumeFPS tags integer CFR for QSV.
+      Build a flat Full-SBS AVS for one clip.
+      Prefers StreamTo3D.gui.template.avs (StreamTo3D GUI output, 2D->3D) with its DirectShowSource paths
+      and fps vars swapped per clip (StreamTo3DGuiTemplate.ps1). Falls back to the passthrough
+      passthrough_sbs.template.avs when the GUI template is missing, the clip is already full SBS,
+      or -PassthroughOnly: placeholder StreamTo3D_input.mp4 -> source media; mono/narrow frames are
+      StackHorizontal-duplicated to SBS; no fps=/convertfps (graph FRC blends); AssumeFPS tags integer CFR for QSV.
     #>
     param(
         [Parameter(Mandatory = $true)]
@@ -596,7 +774,8 @@ function Export-FlatPassthroughAvsFromTemplate {
         [Parameter(Mandatory = $true)]
         [string] $AvsOutFullPath,
         [string] $TemplatePath = '',
-        [string] $FfprobeExe = ''
+        [string] $FfprobeExe = '',
+        [switch] $PassthroughOnly
     )
     $mediaFull = [System.IO.Path]::GetFullPath($MediaFullPath)
     if (-not (Test-Path -LiteralPath $mediaFull -PathType Leaf)) {
@@ -608,7 +787,7 @@ function Export-FlatPassthroughAvsFromTemplate {
         if ([string]::IsNullOrWhiteSpace($scriptDir)) {
             $scriptDir = [System.IO.Path]::GetDirectoryName($MyInvocation.MyCommand.Path)
         }
-        $TemplatePath = Join-Path $scriptDir 'StreamTo3D.fisheye_temp.template.avs'
+        $TemplatePath = Join-Path $scriptDir 'passthrough_sbs.template.avs'
     }
     $templateFull = [System.IO.Path]::GetFullPath($TemplatePath)
     if (-not (Test-Path -LiteralPath $templateFull -PathType Leaf)) {
@@ -632,6 +811,15 @@ function Export-FlatPassthroughAvsFromTemplate {
         $fpsNum = $fpsParts.Num
         $fpsDen = $fpsParts.Den
     }
+    if (-not $PassthroughOnly) {
+        $dims = Get-HybridVideoDimensions -MediaPath $mediaFull -FfprobeExe $FfprobeExe
+        $w = if ($null -ne $dims) { $dims.Width } else { 0 }
+        $h = if ($null -ne $dims) { $dims.Height } else { 0 }
+        $guiAvs = Export-StreamTo3DGuiAvs -MediaFullPath $mediaFull -AvsOutFullPath $AvsOutFullPath `
+            -FpsNum $fpsNum -FpsDen $fpsDen -Width $w -Height $h
+        if ($null -ne $guiAvs) { return $guiAvs }
+    }
+
     $qsvFps = ConvertTo-QsvIntegerFrameRateFraction -Num $fpsNum -Den $fpsDen
     $fpsNum = $qsvFps.Num
     $fpsDen = $qsvFps.Den
@@ -648,5 +836,7 @@ function Export-FlatPassthroughAvsFromTemplate {
     [IO.File]::WriteAllText($avsOutFull, $avsContent, [Text.UTF8Encoding]::new($false))
     Write-Host ("Exported flat AVS ({0}x '{1}' -> media; fps {2}/{3}): {4}" -f `
         $count, $placeholder, $fpsNum, $fpsDen, $avsOutFull)
+    $why = if ($PassthroughOnly) { '-PassthroughOnly' } else { Get-StreamTo3DGuiSkipReason }
+    Write-AvsTemplateChoice -TemplatePath $templateFull -Reason $why
     return $avsOutFull
 }

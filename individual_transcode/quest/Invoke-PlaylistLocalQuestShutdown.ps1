@@ -17,7 +17,9 @@
     2. 3d_playlist_local workflows: Enter in every workflow window (key helper allowed 45 s; not
        delivered = tried again every 5 s, up to 3 times), wait for each to exit (its own quit
        cleanup), Enter again after 60 s, kill after enterExitSec (playlist-quest.json, 180 s);
-    3. (nothing opens on the PC any more: a control page tab you opened there closes itself);
+    3. RGB webcam: drop the stopped workflows' holds (Invoke-PlaylistRgbWebcam.ps1 -Release); back on
+       once no workflow / companion holds it (nothing opens on the PC any more: a control page tab
+       you opened there closes itself);
     4. the companion (launcher shell or its Chromium running):
        a. close its Chromium gracefully (taskkill without /F: profile saved and synced), force after
           30 s: its normal quit runs (Quest tabs / history / SKYBOX / sensor / Wi-Fi off, rclone L:,
@@ -198,8 +200,11 @@ Set-ShutdownStep -Name 'Session' -Result $(if ($parts.Count) { 'stopping ' + ($p
 
 # 0. Helpers this run replaces.
 foreach ($h in @(Get-PlaylistQuestHelperProcesses -Pattern '*-OpenControlPage*')) { try { Stop-Process -Id $h.ProcessId -Force } catch {} }
-@(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction SilentlyContinue | Where-Object { ([string]$_.CommandLine) -like '*Start-PlaylistLocalQuestSession.ps1*-CleanupWhenGone*' }) |
-    ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch {} }
+foreach ($h in @(Get-PlaylistQuestCleanupHelpers)) { try { Stop-Process -Id $h.ProcessId -Force } catch {} }
+# A pending phone LAN page open (workflow run from the companion's L: mount) would reopen the page
+# after the cleanup below closed it and deleted its history.
+$lanStopped = Stop-PlaylistCompanionLanOpen -WorkflowPids $pids
+if ($lanStopped) { Write-QuestLog "Playlist stop: stopped a pending phone LAN page open ($lanStopped process(es))." }
 foreach ($id in $pids) {
     foreach ($h in @(Get-PlaylistQuestHelperProcesses -Pattern '*-KeepAwakeSession*' | Where-Object { ([string]$_.CommandLine) -match "-ParentPid\s+$id\b" })) {
         try { Stop-Process -Id $h.ProcessId -Force } catch {}
@@ -269,6 +274,16 @@ if (-not $targets.Count) {
         }
         Start-Sleep -Seconds 2
     }
+}
+
+# 3. RGB webcam: drop the stopped workflows' holds (a killed window never ran its own quit release).
+# A companion still running keeps its hold (its quit releases it), so the webcam stays off until then.
+$rgbHook = Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistRgbWebcam.ps1'
+if (Test-Path -LiteralPath $rgbHook -PathType Leaf) {
+    try {
+        $rgbOut = (& $rgbHook -Release 6>&1 | Out-String).Trim()
+        if ($rgbOut) { Write-QuestLog "Playlist stop: $rgbOut" }
+    } catch {}
 }
 
 # 4. Companion: its own quit does the Quest teardown (once).
