@@ -77,6 +77,9 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #   Per clip probes resolution + format/stream bitrate + v:0 codec_name (Resolve-HybridWorkflowRoute.ps1),
 #     thresholds from .\hybrid_workflow.json (else 3d_playlist_local's copy, else built-in defaults):
 #     asis when: reference px > asisAboveReferencePx (default 2048 = over 2K) -> stream copy
+#       2K < ref <= sbsContentCheckMaxReferencePx (default 3840 = 4K, 0 = off): the picture decides -
+#       left/right and top/bottom halves compared with SSIM (128x72, ~6 s from 40% in); best >=
+#       sbsContentMinSsim (default 0.75) -> 3D -> asis, else 2D -> flat/fisheye by bitrate; check fails -> asis
 #     flat when: (<4 Mbps AND not hevc/av1) OR (<2 Mbps AND hevc/av1); otherwise fisheye
 #   Per clip: if already-3D (Test-Skip3dFormattedMediaName / Test-RandSkipStreamTo3DMediaName)
 #     -> Run-SegmentCopyAsIs (-c copy -re) into ...\hybrid\ (Get-AsIsDlnaSegmentSuffix). As-is remux
@@ -84,9 +87,11 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #   Routes:
 #     fisheye -> Run-V360PrepareFisheye -AutoChaseTranscode -ChaseSync -SegmentNameSuffix LR_180_FISHEYE
 #               -> M:\m1_media\3d_fullsbs_trans\hybrid\3d_op_%02d_LR_180_FISHEYE.mkv
-#     flat    -> Export StreamTo3D.fisheye_temp.template.avs (no StreamTo3D GUI).
-#               Same idea as flat's per-clip .avs (path + fps filled in), but passthrough only:
-#               DirectShowSource + AssumeFPS integer + StackHorizontal if 2D (no 2D->3D / MDepan).
+#     flat    -> Per-clip .avs from individual_transcode\StreamTo3D.gui.template.avs (StreamTo3D GUI
+#               2D->3D / MDepan; see 3d_playlist_local Readme "StreamTo3D GUI template"), path + fps filled in.
+#               Already full SBS or no GUI template -> passthrough_sbs.template.avs:
+#               DirectShowSource + AssumeFPS integer + StackHorizontal if 2D.
+#               The console echoes the child's "AVS template: ..." line.
 #               -> Run-TranscodeFfmpeg -SegmentNameSuffix Full_SBS
 #               -> M:\m1_media\3d_fullsbs_trans\hybrid\3d_op_%02d_Full_SBS.mkv
 #   Minute segments multiplexed to one folder; Sync-DlnaHybridSegmentHandoff retires prior-suffix leaves
@@ -95,6 +100,8 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #   Fisheye pass-2 AVS is under fisheye_temp\avs (created by prepare; not the project .\avs folder)
 #   Console (batch control window): Space=pause/resume leaf 3d_op_* ffmpeg (mezzanine keeps running);
 #     Enter=cancel clip/batch; batch deadline keeps ticking while paused
+#   Start paused (hybrid + fisheye): pass-1 / prepare / as-is copy run; the leaf export pauses as soon as it
+#     starts, Space resumes. Off with -DryRun, no interactive keyboard, or $env:PLAYLIST_START_PAUSED = '0'.
 #   -SkipPotPlayer / -DryRun / -SkipPotPlayerSeek / -ResumeAfter same as fisheye batch
 #   Ref: https://skybox.xyz/support/How-to-Adjust-2D&3D&VR-Video-Formats
 #   Logs: individual_transcode\LOGS.md (after sync) + transcode_logs\hybrid_batch\
@@ -128,7 +135,7 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #   Source extension (.mkv/.mp4/...) does not change segment behavior; all clips use the paths above
 
 
-# FLAT DLNA (orchestrator on playlist .avs — classic path; hybrid flat uses template AVS instead):
+# FLAT DLNA (orchestrator on playlist .avs — classic path; hybrid flat uses the GUI template AVS instead):
 #   P:\all_scripts\3d_playlist_local\Run-TranscodeOrchestrator.ps1 -> Run-TranscodeFfmpeg.ps1 per .avs
 #   (not in this repo; no rand flat batch)
 #   av1_qsv integer CFR (24/25/30/50/60); NTSC 29.97 tagged 30 via AssumeFPS (QSV rejects 29.97).
@@ -139,12 +146,17 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 # =============================================================================
 # QUEST session (hybrid + fisheye rand batches; synced from 3d_playlist_local, uses quest_tools)
 # =============================================================================
-#   After the queue is built (not with -DryRun) both rand batches call
-#   individual_transcode\Start-PlaylistQuestSession.ps1 -WorkflowPid <batch window> -WorkflowName hybrid|fisheye.
+#   Right after the duplicate-run check, before the PotPlayer gate (not with -DryRun), both rand batches call
+#   individual_transcode\Start-PlaylistQuestSession.ps1 -WorkflowPid <batch window> -WorkflowName hybrid|fisheye,
+#   so the Quest side comes up while you pick the start clip.
 #   Needs P:\all_scripts\quest_tools (or QUEST_TOOLS_REPO) and pwsh 7; missing either only prints a line.
 #   The batch sets ALL_SCRIPTS_ROOT (parent of this folder when it holds 3d_playlist_local, else
 #   P:\all_scripts) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
 #   What it does (details: individual_transcode\quest\README.md and the quest_tools README):
+#     - RGB webcam off while the batch runs, whether or not the Quest session is on, so Windows Hello
+#       face unlock uses the IR camera in low light (Invoke-PlaylistRgbWebcam.ps1 around
+#       <scripts root>\windows_tools\Set-RgbWebcam.ps1; one-time Set-RgbWebcam.ps1 -Register).
+#       Released at quit cleanup. Off: $env:PLAYLIST_RGB_WEBCAM = '0' or "rgbWebcamOff": false.
 #     - Quest proximity sensor off while the batch runs; Quest control page opened in Quest Browser
 #       (PC sign-in link printed in the console). End session presses Enter in this window and
 #       cleans up the Quest (tabs, history, sensor on, Wi-Fi off).
@@ -152,6 +164,8 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #       segments; batch-timeout countdown (-BatchTimeoutSec), stall nudge, loops the previous run's
 #       segments until this run writes one; playback recorded in quest_tools' media activity file.
 #     - PC locks when the XR page enters VR / AR, or when the headset moves after a URL push.
+#     - XR page "3D conversion" panel: StreamTo3D IPD frame stretch / detect scenes / stabilize eye views,
+#       applied from the next minute segment (GUI-template AVS: flat and fisheye pass-2; StreamTo3DLiveSettings.ps1).
 #     - Every encode reads the latest PC -> Quest LAN test from the control page:
 #       DLNA bitrate = 80% of measured Mbps (5..80 M; av1_qsv CBR goes blocky near 100M), else ~30M.
 #   Off: $env:PLAYLIST_QUEST_SESSION = '0' (or "session": false in individual_transcode\quest\playlist-quest.json).

@@ -4,5 +4,7 @@
   "flatHevcAv1MaxKbps": 2000,
   "defaultKindWhenBitrateUnknown": "fisheye",
   "asisSegmentSuffix": "LR_180",
-  "_comment": "Hybrid routing (Resolve-HybridWorkflowRoute). asisAboveReferencePx: stream-copy when resolution ref px is GREATER THAN this (SBS uses coded width when w>=2*h, else longer edge; default 2048=2K). flat*: bitrate below threshold -> flat encode; else fisheye. defaultKindWhenBitrateUnknown: asis|flat|fisheye when probe has no bitrate. asisSegmentSuffix: Skybox token for Run-SegmentCopyAsIs (3d_op_%02d_<suffix>.mkv). Override per media folder: hybrid_workflow.json beside media_files.txt. Env: HYBRID_WORKFLOW_CONFIG=full path."
+  "sbsContentCheckMaxReferencePx": 3840,
+  "sbsContentMinSsim": 0.75,
+  "_comment": "Hybrid routing (Resolve-HybridWorkflowRoute). asisAboveReferencePx: stream-copy when resolution ref px is GREATER THAN this (SBS uses coded width when w>=2*h, else longer edge; default 2048=2K). sbsContentCheckMaxReferencePx: for ref px above asisAboveReferencePx up to this (default 3840=4K; 0=off) the picture decides - left/right and top/bottom halves compared with SSIM (128x72, ~6 s from 40% in); best >= sbsContentMinSsim (default 0.75) = already 3D -> as-is, else 2D -> flat/fisheye by bitrate; check failure -> as-is. flat*: bitrate below threshold -> flat encode; else fisheye. defaultKindWhenBitrateUnknown: asis|flat|fisheye when probe has no bitrate. asisSegmentSuffix: Skybox token for Run-SegmentCopyAsIs (3d_op_%02d_<suffix>.mkv). Override per media folder: hybrid_workflow.json beside media_files.txt. Env: HYBRID_WORKFLOW_CONFIG=full path."
 }

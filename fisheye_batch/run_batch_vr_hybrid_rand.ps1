@@ -362,6 +362,35 @@ function Get-NormalizedPrepareExitCode {
     return 1
 }
 
+function Get-PrepareLogAvsTemplateLine {
+    <#
+    .SYNOPSIS
+      The 'AVS template: ...' line (Write-AvsTemplateChoice) from the start of a prepare log, or ''.
+      Reads the head (the line is written before pass-2 starts), shared so the child keeps writing.
+    #>
+    param(
+        [string] $StdOutPath,
+        [int] $MaxBytes = 262144
+    )
+    if ([string]::IsNullOrWhiteSpace($StdOutPath) -or -not (Test-Path -LiteralPath $StdOutPath -PathType Leaf)) {
+        return ''
+    }
+    try {
+        $fs = [System.IO.File]::Open($StdOutPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+            ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            $buf = New-Object byte[] ([int][Math]::Min([int64]$MaxBytes, $fs.Length))
+            $n = $fs.Read($buf, 0, $buf.Length)
+        } finally {
+            $fs.Dispose()
+        }
+        $text = [System.Text.Encoding]::UTF8.GetString($buf, 0, $n)
+        $m = [regex]::Match($text, '(?m)^AVS template: [^\r\n]+')
+        if ($m.Success) { return $m.Value.Trim() }
+    } catch { }
+    return ''
+}
+
 function New-HybridBatchChildLogPaths {
     param(
         [string] $LogsRoot,
@@ -479,7 +508,20 @@ function Wait-FisheyeBatchProcessOrEnterCancel {
     $handoffSw = [System.Diagnostics.Stopwatch]::StartNew()
     $warnedNoConsole = $false
     $processGoneAt = $null
+    # Echo the child's 'AVS template: ...' line once (prepare runs hidden; its output is only in the log).
+    $avsTemplateEchoed = [string]::IsNullOrWhiteSpace($StdOutPath)
+    $avsTemplateSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $avsTemplateTotalSw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
+        # Stop looking after 15 min (flat / as-is child logs never have the line; flat prints it in this console).
+        if (-not $avsTemplateEchoed -and $avsTemplateTotalSw.Elapsed.TotalSeconds -lt 900 -and $avsTemplateSw.Elapsed.TotalSeconds -ge 2) {
+            $avsTemplateLine = Get-PrepareLogAvsTemplateLine -StdOutPath $StdOutPath
+            if ($avsTemplateLine) {
+                Write-Host $avsTemplateLine
+                $avsTemplateEchoed = $true
+            }
+            $avsTemplateSw.Restart()
+        }
         if ($PrepareWaitMode -ne 'Sync') {
             $pollEnterCancel = $false
             if (Get-Command Invoke-BatchConsoleControlPoll -ErrorAction SilentlyContinue) {
@@ -753,7 +795,7 @@ if (-not (Test-Path -LiteralPath $hybridSegmentOutDir -PathType Container)) {
 }
 Write-Host "Segment output:  multiplex -> $hybridSegmentOutDir\3d_op_%02d_<Full_SBS|LR_180_FISHEYE|LR_180>.mkv (gradual handoff -> keep 2)"
 Write-Host "As-is route:     already-3D -> Run-SegmentCopyAsIs (-c copy -re) -> ...\hybrid\"
-Write-Host "Flat route:      template AVS -> ...\hybrid\3d_op_%02d_Full_SBS.mkv"
+Write-Host "Flat route:      StreamTo3D GUI template AVS (passthrough if missing / already SBS) -> ...\hybrid\3d_op_%02d_Full_SBS.mkv"
 Write-Host "Fisheye route:   prepare/chase -> ...\hybrid\3d_op_%02d_LR_180_FISHEYE.mkv"
 Write-Host 'Console:         Space=pause/resume leaf DLNA export; Enter=cancel'
 
@@ -810,6 +852,19 @@ try {
     }
 
     Write-Host 'Mutex acquired. Starting hybrid flat/fisheye batch...'
+    # Quest session: PC Wi-Fi, proximity sensor off, Quest control page / XR page, iPhone hotspot (its End
+    # session button stops this window and cleans up the Quest). As early as possible: right after the
+    # duplicate-run check and before the PotPlayer gate. Synced from 3d_playlist_local; uses
+    # <scripts root>\quest_tools. PLAYLIST_QUEST_SESSION=0 skips.
+    if (-not $DryRun) {
+        $questSessionScript = Join-Path $playlistLocal 'individual_transcode\Start-PlaylistQuestSession.ps1'
+        if (Test-Path -LiteralPath $questSessionScript -PathType Leaf) {
+            # -DeadlineUtc (XR page countdown) only if that copy has it.
+            $qsArgs = @{ WorkflowPid = $PID; WorkflowName = 'hybrid' }
+            try { if ((Get-Command -Name $questSessionScript -ErrorAction Stop).Parameters.ContainsKey('DeadlineUtc')) { $qsArgs.DeadlineUtc = [string]$batchDeadlineUtcIso } } catch {}
+            try { & $questSessionScript @qsArgs } catch { Write-Warning "Quest session: $($_.Exception.Message)" }
+        }
+    }
 
     if (-not $DryRun -and -not $SkipPotPlayer -and -not $SkipCompanionBinaries) {
         $companionFolder = Resolve-RandCompanionFolder -ProjectRoot $projectRoot -Preferred $CompanionBinaryFolder
@@ -859,20 +914,12 @@ try {
     }
 
     Write-Host "Batch queue: $($mediaLines.Count) clip(s) to process."
-    # Quest: proximity sensor off + Quest control page / XR page on the headset (its End session button
-    # presses Enter in this window and cleans up the Quest). Synced from 3d_playlist_local; uses
-    # <scripts root>\quest_tools. PLAYLIST_QUEST_SESSION=0 skips.
-    if (-not $DryRun) {
-        $questSessionScript = Join-Path $playlistLocal 'individual_transcode\Start-PlaylistQuestSession.ps1'
-        if (Test-Path -LiteralPath $questSessionScript -PathType Leaf) {
-            # -DeadlineUtc (XR page countdown) only if that copy has it.
-            $qsArgs = @{ WorkflowPid = $PID; WorkflowName = 'hybrid' }
-            try { if ((Get-Command -Name $questSessionScript -ErrorAction Stop).Parameters.ContainsKey('DeadlineUtc')) { $qsArgs.DeadlineUtc = [string]$batchDeadlineUtcIso } } catch {}
-            try { & $questSessionScript @qsArgs } catch { Write-Warning "Quest session: $($_.Exception.Message)" }
-        }
-    }
     Write-Host "Batch control window pid=$PID - Space=pause/resume leaf export; Enter=cancel clip/batch."
     Write-Host ''
+    # Start paused: pass-1 runs; the leaf export pauses as soon as it starts (Space resumes). PLAYLIST_START_PAUSED=0 skips.
+    if (-not $DryRun -and (Get-Command Enable-WorkflowStartPause -ErrorAction SilentlyContinue)) {
+        [void](Enable-WorkflowStartPause -Label 'Batch')
+    }
 
     # DPL gate: start clip + playtime (30s backoff). First batch clip only applies seek.
     # Fisheye: pass-1 mezzanine -ss from DPL; pass-2 chase from mezzanine t=0.
@@ -910,8 +957,8 @@ try {
                 } else {
                     $flatAvsDir = Join-Path $playlistLocal 'avs'
                     $flatAvs = Join-Path $flatAvsDir (Get-FlatTempAvsFileName -MediaFullPath $mediaFull)
-                    Write-Host '  flat template AVS (no StreamTo3D GUI) -> Run-TranscodeFfmpeg -> ...\hybrid\'
-                    Write-Host "  template: StreamTo3D.fisheye_temp.template.avs (StackHorizontal if not already SBS)"
+                    Write-Host '  flat StreamTo3D GUI template AVS -> Run-TranscodeFfmpeg -> ...\hybrid\'
+                    Write-Host "  template: individual_transcode\StreamTo3D.gui.template.avs (passthrough StackHorizontal if missing / already SBS)"
                     Write-Host "  avs out: $flatAvs"
                 }
             }
