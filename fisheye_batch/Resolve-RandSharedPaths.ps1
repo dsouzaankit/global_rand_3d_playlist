@@ -1,10 +1,6 @@
 #Requires -Version 5.1
 # Shared path helpers. Scripts live on P: (F:\all_scripts hub retired; same as 3d_playlist_local).
 
-function Get-RandEditSourceRoot {
-    return 'P:\all_scripts\global_rand_3d_playlist'
-}
-
 function Get-RandTranscodeSyncSource {
     # Canonical transcode scripts (edit copy on P:)
     return 'P:\all_scripts\3d_playlist_local'

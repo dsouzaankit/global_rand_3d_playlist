@@ -53,7 +53,6 @@ if (-not (Test-Path -LiteralPath $randPathsScript -PathType Leaf)) {
 }
 . $randPathsScript
 $playlistLocal = $projectRoot
-$mediaRoot = $projectRoot
 $syncSource = Get-RandTranscodeSyncSource
 # Synced helpers (Quest session, XR page, Skybox_vr_pc) look here for quest_tools / py_venv1.
 $allScriptsRoot = Get-RandAllScriptsRoot -ProjectRoot $projectRoot

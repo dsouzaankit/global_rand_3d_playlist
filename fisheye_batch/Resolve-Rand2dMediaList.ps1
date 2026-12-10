@@ -59,16 +59,5 @@ function Read-Rand2dMediaPathLines {
         Paths = [string[]]$eligible.ToArray()
         MissingSkipped = $missing
         AsIs3dFormatted = $asis3d
-        # Back-compat alias (no longer means dropped from list)
-        Skipped3dFormatted = 0
     }
-}
-
-function Get-Rand2dBatchEligibleMediaPaths {
-    param(
-        [string] $ListFile,
-        [switch] $RequireExistingFile
-    )
-    $result = Read-Rand2dMediaPathLines -ListFile $ListFile -RequireExistingFile:$RequireExistingFile
-    return $result.Paths
 }
