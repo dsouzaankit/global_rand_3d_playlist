@@ -156,7 +156,9 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #     - RGB webcam off while the batch runs, whether or not the Quest session is on, so Windows Hello
 #       face unlock uses the IR camera in low light (Invoke-PlaylistRgbWebcam.ps1 around
 #       <scripts root>\windows_tools\Set-RgbWebcam.ps1; one-time Set-RgbWebcam.ps1 -Register).
-#       Released at quit cleanup. Off: $env:PLAYLIST_RGB_WEBCAM = '0' or "rgbWebcamOff": false.
+#       Released at quit cleanup; back on 30 min after the last release (no workflow or companion
+#       still holding it). Turn it on now: <scripts root>\windows_tools\Toggle-RgbWebcam.cmd.
+#       Off: $env:PLAYLIST_RGB_WEBCAM = '0' or "rgbWebcamOff": false.
 #     - Quest proximity sensor off while the batch runs; Quest control page opened in Quest Browser
 #       (PC sign-in link printed in the console). End session presses Enter in this window and
 #       cleans up the Quest (tabs, history, sensor on, Wi-Fi off).
