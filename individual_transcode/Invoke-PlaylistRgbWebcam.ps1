@@ -12,7 +12,8 @@
              a fallback after End session / once every workflow is gone (a killed window never ran its
              own quit; Release without -WorkflowPid drops holders whose process has ended).
   The webcam comes back on only when no holder is left (another workflow or the companion still
-  running keeps it off) and only if a hold turned it off.
+  running keeps it off) and only if a hold turned it off, 30 min after that last release (a new
+  hold before then keeps it off).
 
   Never fails or stops the workflow: windows_tools not found, no webcam / no RGB webcam, scheduled
   tasks not registered, any error = one line, and the workflow goes on. Runs in-process (5.1 or 7),

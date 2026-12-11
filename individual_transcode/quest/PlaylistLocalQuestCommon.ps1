@@ -295,6 +295,19 @@ function Get-PlaylistCompanionLanUrl {
 # quest\Watch-LoopSegmentsQuestLanTab.ps1 (the companion's Open on Quest).
 function Get-PlaylistCompanionQuestWatchScript { Get-PlaylistLoopSegmentsFile 'quest\Watch-LoopSegmentsQuestLanTab.ps1' }
 
+# RGB webcam: drop the holds of workflows that have ended (a killed window never ran its own quit
+# release; ..\Invoke-PlaylistRgbWebcam.ps1 -Release with no PID) and log its line after -LogPrefix.
+# A companion still running keeps its own hold, so the webcam stays off until it quits. Never throws.
+function Clear-PlaylistRgbWebcamEndedHolds {
+    param([string] $LogPrefix = 'Playlist session:')
+    $hook = Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistRgbWebcam.ps1'
+    if (-not (Test-Path -LiteralPath $hook -PathType Leaf)) { return }
+    try {
+        $out = (& $hook -Release 6>&1 | Out-String).Trim()
+        if ($out) { Write-QuestLog "$LogPrefix $out" }
+    } catch {}
+}
+
 # Stop a pending phone LAN page open for -WorkflowPids (Start-PlaylistLocalQuestSession.ps1
 # -CompanionLanPage and the Watch-LoopSegmentsQuestLanTab.ps1 -Once it started with -ParentPid
 # <workflow>), so it cannot open the page after a quit cleanup has closed it and deleted its history.

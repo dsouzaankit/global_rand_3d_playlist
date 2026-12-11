@@ -550,8 +550,8 @@ function Close-PlaylistQuestXrBeforeQuit {
 }
 
 # RGB webcam hold (Start-PlaylistQuestSession.ps1 sets PLAYLIST_RGB_WEBCAM_HOLDER_PID to the workflow
-# PID): release it at quit. Back on only when no other workflow / the Loop Segments companion still
-# holds it. Only in the workflow process itself; never throws.
+# PID): release it at quit. Back on 30 min later, only when no other workflow / the Loop Segments
+# companion still holds it. Only in the workflow process itself; never throws.
 function Release-PlaylistRgbWebcamOnQuit {
     if ([string]$env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ne [string]$PID) { return }
     Remove-Item Env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ErrorAction SilentlyContinue
