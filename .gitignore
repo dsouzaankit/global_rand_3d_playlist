@@ -21,6 +21,9 @@ avs/
 AutoHotkey/
 ign/
 
+# Dated backup copies brought over by the individual_transcode sync from 3d_playlist_local
+*.backup_*
+
 # Secrets
 .env
 .env.*
