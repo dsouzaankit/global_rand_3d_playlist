@@ -1,8 +1,12 @@
 Run sequence:
 
-# Canonical:     P:\all_scripts\global_rand_3d_playlist  (run here; no F:\all_scripts hub)
-# Transcode:     robocopy from P:\all_scripts\3d_playlist_local\individual_transcode on batch start
-# Other deps:    P:\all_scripts\py_venv1, P:\all_scripts\setup_venv.bat, P:\all_scripts\AutoHotkey
+# Scripts root:  <root> = folder with 3d_playlist_local\, py_venv1\, setup_venv.bat, AutoHotkey\. Any drive/path;
+#                found as in 3d_playlist_local\Readme.txt (ALL_SCRIPTS_ROOT env var, then this project's parent
+#                folders, then the other places listed there). The batch prints "Scripts root: ...".
+#                P:\all_scripts in the commands below is the default location.
+# Canonical:     <root>\global_rand_3d_playlist  (run here; no F:\all_scripts hub)
+# Transcode:     robocopy from <root>\3d_playlist_local\individual_transcode on batch start
+# Other deps:    <root>\py_venv1, <root>\setup_venv.bat, <root>\AutoHotkey
 #                Skybox PC client helpers: git submodule Skybox_vr_pc (github.com/dsouzaankit/skybox-vr-pc)
 #                After clone: git submodule update --init. Override root with SKYBOX_VR_PC_ROOT.
 # selective_stdize / faststart: not run from this tree. Media-folder 3d_playlist_local batches
@@ -70,7 +74,7 @@ P:\all_scripts\global_rand_3d_playlist\purge_old_data.py
 # Recommended automated path when mixed flat/fisheye DLNA is wanted:
 P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #   Same PotPlayer gate / -ResumeAfter / DPL seek / -BatchTimeoutSec 5400 as fisheye-only.
-#   Syncs individual_transcode from P:\all_scripts\3d_playlist_local; Purge-OldAvs -KeepCount 50 under .\avs
+#   Syncs individual_transcode from <root>\3d_playlist_local; Purge-OldAvs -KeepCount 50 under .\avs
 #     (purge skips if .\avs is missing; hybrid recreates it on first flat AVS write)
 #   Fixed 2d_media_paths.txt queue (no live media_files watcher).
 #   av1_qsv integer CFR (flat + fisheye routes): 24/25/30/50/60; NTSC 29.97 tagged 30 via AssumeFPS.
@@ -110,8 +114,8 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 # =============================================================================
 # FISHEYE-only batch (v360 mezzanine + DLNA chase; uses 2d_media_paths.txt, not local media_files)
 # =============================================================================
-#   Syncs transcode scripts from P:\all_scripts\3d_playlist_local\individual_transcode
-#   AutoHotkey: P:\all_scripts\AutoHotkey -> .\AutoHotkey\ beside project
+#   Syncs transcode scripts from <root>\3d_playlist_local\individual_transcode
+#   AutoHotkey: <root>\AutoHotkey -> .\AutoHotkey\ beside project
 #   Opens PotPlayer on fisheye_batch_potplayer.dpl (all 2d paths, including offline pointers)
 #   Browse to your start clip; triple-left-click in video area (or File > Exit) closes PotPlayer -> batch runs
 #   PotPlayer-only gate (no transcode): fisheye_batch\Invoke-RandPotPlayerGateOnly.ps1
@@ -136,7 +140,7 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 
 
 # FLAT DLNA (orchestrator on playlist .avs — classic path; hybrid flat uses the GUI template AVS instead):
-#   P:\all_scripts\3d_playlist_local\Run-TranscodeOrchestrator.ps1 -> Run-TranscodeFfmpeg.ps1 per .avs
+#   <root>\3d_playlist_local\Run-TranscodeOrchestrator.ps1 -> Run-TranscodeFfmpeg.ps1 per .avs
 #   (not in this repo; no rand flat batch)
 #   av1_qsv integer CFR (24/25/30/50/60); NTSC 29.97 tagged 30 via AssumeFPS (QSV rejects 29.97).
 #   Classic/Skybox flat slots: M:\m1_media\3d_fullsbs_trans\flat\3d_op_%02d_Full_SBS.mkv
@@ -149,9 +153,8 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #   Right after the duplicate-run check, before the PotPlayer gate (not with -DryRun), both rand batches call
 #   individual_transcode\Start-PlaylistQuestSession.ps1 -WorkflowPid <batch window> -WorkflowName hybrid|fisheye,
 #   so the Quest side comes up while you pick the start clip.
-#   Needs P:\all_scripts\quest_tools (or QUEST_TOOLS_REPO) and pwsh 7; missing either only prints a line.
-#   The batch sets ALL_SCRIPTS_ROOT (parent of this folder when it holds 3d_playlist_local, else
-#   P:\all_scripts) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
+#   Needs <root>\quest_tools (or QUEST_TOOLS_REPO) and pwsh 7; missing either only prints a line.
+#   The batch sets ALL_SCRIPTS_ROOT to <root> (see the top of this file) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
 #   What it does (details: individual_transcode\quest\README.md and the quest_tools README):
 #     - RGB webcam off (Windows Hello face unlock uses the IR camera in low light) and no PC sleep on lid
 #       close or when idle, battery or plugged in, while the batch runs, whether or not the Quest session

@@ -1,38 +1,47 @@
 #Requires -Version 5.1
-# Shared path helpers. Scripts live on P: (F:\all_scripts hub retired; same as 3d_playlist_local).
+# Shared path helpers. The scripts root (folder with 3d_playlist_local\, AutoHotkey\, setup_venv.bat) can be on
+# any drive: found by 3d_playlist_local's Resolve-AllScriptsRoot.ps1 (lookup order: 3d_playlist_local\Readme.txt).
 
-function Get-RandTranscodeSyncSource {
-    # Canonical transcode scripts (edit copy on P:)
-    return 'P:\all_scripts\3d_playlist_local'
+$script:RandProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+# Sibling 3d_playlist_local first, else this project's synced copy.
+foreach ($resolver in @(
+    (Join-Path (Split-Path -Parent $script:RandProjectRoot) '3d_playlist_local\individual_transcode\Resolve-AllScriptsRoot.ps1'),
+    (Join-Path $script:RandProjectRoot 'individual_transcode\Resolve-AllScriptsRoot.ps1')
+)) {
+    if (Test-Path -LiteralPath $resolver -PathType Leaf) { . $resolver; break }
 }
 
 function Get-RandAllScriptsRoot {
-    # Folder holding 3d_playlist_local\, quest_tools\, py_venv1\ (the synced Quest / XR / Skybox helpers
-    # read it as ALL_SCRIPTS_ROOT). Parent of this project when it has 3d_playlist_local, else P:\all_scripts.
+    # Scripts root, or $null when none is found. The synced Quest / XR / Skybox helpers read it as ALL_SCRIPTS_ROOT.
     param([string] $ProjectRoot = '')
-    $cands = @()
-    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) { $cands += (Split-Path -Parent ([System.IO.Path]::GetFullPath($ProjectRoot))) }
-    $cands += 'P:\all_scripts'
-    foreach ($c in $cands) {
-        if ([string]::IsNullOrWhiteSpace($c)) { continue }
-        if (Test-Path -LiteralPath (Join-Path $c '3d_playlist_local\individual_transcode') -PathType Container) {
-            return [System.IO.Path]::GetFullPath($c).TrimEnd('\')
-        }
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { $ProjectRoot = $script:RandProjectRoot }
+    if (Get-Command Resolve-AllScriptsRoot -ErrorAction SilentlyContinue) {
+        return (Resolve-AllScriptsRoot -StartPath $ProjectRoot)
     }
     return $null
 }
 
+function Get-RandSharedPath {
+    # Path under the scripts root; legacy P:\all_scripts when no root is found (callers test that it exists).
+    param([Parameter(Mandatory = $true)][string] $RelativePath)
+    $root = Get-RandAllScriptsRoot
+    if ([string]::IsNullOrWhiteSpace($root)) { $root = 'P:\all_scripts' }
+    return [System.IO.Path]::Combine($root, $RelativePath)
+}
+
+function Get-RandTranscodeSyncSource {
+    # Canonical transcode scripts (edit copy)
+    return (Get-RandSharedPath '3d_playlist_local')
+}
+
 function Get-RandSharedAutoHotkeySource {
     foreach ($path in @(
-        'P:\all_scripts\AutoHotkey'
+        (Get-RandSharedPath 'AutoHotkey'),
+        (Get-RandSharedPath '3d_playlist_local\AutoHotkey')
     )) {
         if (Test-Path -LiteralPath $path -PathType Container) {
             return [System.IO.Path]::GetFullPath($path)
         }
-    }
-    $fallback = Join-Path (Get-RandTranscodeSyncSource) 'AutoHotkey'
-    if (Test-Path -LiteralPath $fallback -PathType Container) {
-        return [System.IO.Path]::GetFullPath($fallback)
     }
     return $null
 }

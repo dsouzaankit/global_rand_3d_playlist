@@ -56,7 +56,10 @@ $playlistLocal = $projectRoot
 $syncSource = Get-RandTranscodeSyncSource
 # Synced helpers (Quest session, XR page, Skybox_vr_pc) look here for quest_tools / py_venv1.
 $allScriptsRoot = Get-RandAllScriptsRoot -ProjectRoot $projectRoot
-if ($allScriptsRoot) { $env:ALL_SCRIPTS_ROOT = $allScriptsRoot }
+if ($allScriptsRoot) {
+    Write-Host "Scripts root: $allScriptsRoot"
+    $env:ALL_SCRIPTS_ROOT = $allScriptsRoot
+}
 
 # Ensure Skybox DLNA root (dummy subst M: + AppData store) before any Join-Path on M:\... (pwsh validates drive letters).
 $leafEarly = Join-Path $syncSource 'individual_transcode\Invoke-LeafFfmpegControl.ps1'
@@ -374,7 +377,7 @@ function New-FisheyeBatchPrepareLogPaths {
     }
 }
 
-$setupVenvBat = 'P:\all_scripts\setup_venv.bat'
+$setupVenvBat = Get-RandSharedPath 'setup_venv.bat'
 if (Test-Path -LiteralPath $setupVenvBat -PathType Leaf) {
     $venvResult = Invoke-SafeNativeCommand -SuccessExitCodes @(0) -Command { & $setupVenvBat }
     if (-not $venvResult.Ok) {
@@ -393,7 +396,7 @@ if (-not [string]::IsNullOrWhiteSpace($companionSyncSource)) {
     Write-Host "AutoHotkey sync: $companionSyncSource -> $companionLocal"
     Invoke-SafeRobocopySync -Source $companionSyncSource -Destination $companionLocal | Out-Null
 } else {
-    Write-Warning "Shared AutoHotkey not found (P:\all_scripts\AutoHotkey); using local copy if present: $companionLocal"
+    Write-Warning "Shared AutoHotkey not found ($(Get-RandSharedPath 'AutoHotkey')); using local copy if present: $companionLocal"
 }
 Set-Location -LiteralPath $projectRoot
 

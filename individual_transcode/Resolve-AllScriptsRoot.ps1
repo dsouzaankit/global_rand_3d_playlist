@@ -10,7 +10,7 @@
 
     1. $env:ALL_SCRIPTS_ROOT (process, then User-scope environment variable)
     2. Walk up from -StartPath / this script's folder (works when run from the master copy)
-    2b. <same drive as -StartPath / this script>:ll_scripts (not persisted)
+    2b. <same drive as -StartPath / this script>:\all_scripts (not persisted)
     3. Pointer file %LOCALAPPDATA%\3d_playlist_local\all_scripts_root.txt
        (written by setup_script_files.py and whenever the master copy is found by 2 or 4)
     4. Any ready drive: <X>:\all_scripts
