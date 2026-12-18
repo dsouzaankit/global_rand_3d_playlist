@@ -295,16 +295,14 @@ function Get-PlaylistCompanionLanUrl {
 # quest\Watch-LoopSegmentsQuestLanTab.ps1 (the companion's Open on Quest).
 function Get-PlaylistCompanionQuestWatchScript { Get-PlaylistLoopSegmentsFile 'quest\Watch-LoopSegmentsQuestLanTab.ps1' }
 
-# RGB webcam: drop the holds of workflows that have ended (a killed window never ran its own quit
-# release; ..\Invoke-PlaylistRgbWebcam.ps1 -Release with no PID) and log its line after -LogPrefix.
-# A companion still running keeps its own hold, so the webcam stays off until it quits. Never throws.
-function Clear-PlaylistRgbWebcamEndedHolds {
+# RGB webcam / PC awake: drop the holds of workflows that have ended (a killed window never ran its own
+# quit release; ..\Invoke-PlaylistPcHolds.ps1 -Release -WorkflowPid 0) and log its lines after -LogPrefix.
+# A companion still running keeps its own holds. Never throws.
+function Clear-PlaylistPcEndedHolds {
     param([string] $LogPrefix = 'Playlist session:')
-    $hook = Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistRgbWebcam.ps1'
-    if (-not (Test-Path -LiteralPath $hook -PathType Leaf)) { return }
     try {
-        $out = (& $hook -Release 6>&1 | Out-String).Trim()
-        if ($out) { Write-QuestLog "$LogPrefix $out" }
+        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release -WorkflowPid 0 6>&1 |
+            ForEach-Object { Write-QuestLog "$LogPrefix $_" }
     } catch {}
 }
 

@@ -79,9 +79,9 @@ if ($CleanupWhenGone) {
     # 3 s poll) could reopen the page after the cleanup below.
     $lanStopped = Stop-PlaylistCompanionLanOpen -WorkflowPids @($WorkflowPid) -Orphaned
     if ($lanStopped) { Write-QuestLog "Playlist session: stopped a pending phone LAN page open ($lanStopped process(es))." }
-    # RGB webcam: drop the ended workflows' holds. Before the companion check: a running companion
-    # keeps its own hold, so the webcam stays off.
-    Clear-PlaylistRgbWebcamEndedHolds -LogPrefix 'Playlist session:'
+    # RGB webcam / PC awake: drop the ended workflows' holds. Before the companion check: a running
+    # companion keeps its own.
+    Clear-PlaylistPcEndedHolds -LogPrefix 'Playlist session:'
     # A running companion does the same Quest cleanup at its own quit (and still uses the headset).
     if (@(Get-PlaylistQuestCompanionProcesses).Count) {
         Write-QuestLog 'Playlist session: workflow gone - Quest cleanup left to the running companion.'

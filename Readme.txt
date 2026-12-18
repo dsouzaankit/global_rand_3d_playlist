@@ -153,12 +153,15 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #   The batch sets ALL_SCRIPTS_ROOT (parent of this folder when it holds 3d_playlist_local, else
 #   P:\all_scripts) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
 #   What it does (details: individual_transcode\quest\README.md and the quest_tools README):
-#     - RGB webcam off while the batch runs, whether or not the Quest session is on, so Windows Hello
-#       face unlock uses the IR camera in low light (Invoke-PlaylistRgbWebcam.ps1 around
-#       <scripts root>\windows_tools\Set-RgbWebcam.ps1; one-time Set-RgbWebcam.ps1 -Register).
-#       Released at quit cleanup; back on 30 min after the last release (no workflow or companion
-#       still holding it). Turn it on now: <scripts root>\windows_tools\Toggle-RgbWebcam.cmd.
-#       Off: $env:PLAYLIST_RGB_WEBCAM = '0' or "rgbWebcamOff": false.
+#     - RGB webcam off (Windows Hello face unlock uses the IR camera in low light) and no PC sleep on lid
+#       close or when idle, battery or plugged in, while the batch runs, whether or not the Quest session
+#       is on: Invoke-PlaylistPcHolds.ps1, through the shared windows_tools repo
+#       (github.com/dsouzaankit/windows_tools, <scripts root>\windows_tools; details in its README.md).
+#       Released at quit cleanup; once no workflow or companion holds them, sleep is back at once and the
+#       webcam 30 min later. By hand: Toggle-RgbWebcam.cmd / Toggle-PcAwake.cmd in windows_tools.
+#       Webcam one-time setup: Set-RgbWebcam.ps1 -Register.
+#       Off: $env:PLAYLIST_RGB_WEBCAM = '0' / $env:PLAYLIST_PC_AWAKE = '0', or "rgbWebcamOff": false /
+#       "pcAwake": false in individual_transcode\quest\playlist-quest.json.
 #     - Quest proximity sensor off while the batch runs; Quest control page opened in Quest Browser
 #       (PC sign-in link printed in the console). End session presses Enter in this window and
 #       cleans up the Quest (tabs, history, sensor on, Wi-Fi off).

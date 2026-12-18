@@ -549,15 +549,13 @@ function Close-PlaylistQuestXrBeforeQuit {
     }
 }
 
-# RGB webcam hold (Start-PlaylistQuestSession.ps1 sets PLAYLIST_RGB_WEBCAM_HOLDER_PID to the workflow
-# PID): release it at quit. Back on 30 min later, only when no other workflow / the Loop Segments
-# companion still holds it. Only in the workflow process itself; never throws.
-function Release-PlaylistRgbWebcamOnQuit {
-    if ([string]$env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ne [string]$PID) { return }
-    Remove-Item Env:PLAYLIST_RGB_WEBCAM_HOLDER_PID -ErrorAction SilentlyContinue
-    $hook = Join-Path $PSScriptRoot 'Invoke-PlaylistRgbWebcam.ps1'
-    if (-not (Test-Path -LiteralPath $hook -PathType Leaf)) { return }
-    try { & $hook -Release -WorkflowPid $PID } catch { Write-Host "RGB webcam: release skipped ($($_.Exception.Message))." }
+# RGB webcam / PC awake holds (Start-PlaylistQuestSession.ps1 sets PLAYLIST_PC_HOLDS_PID to the workflow
+# PID): release them at quit. Each comes back only when no other workflow / the Loop Segments companion
+# still holds it. Only in the workflow process itself; never throws.
+function Release-PlaylistPcHoldsOnQuit {
+    if ([string]$env:PLAYLIST_PC_HOLDS_PID -ne [string]$PID) { return }
+    Remove-Item Env:PLAYLIST_PC_HOLDS_PID -ErrorAction SilentlyContinue
+    try { & (Join-Path $PSScriptRoot 'Invoke-PlaylistPcHolds.ps1') -Release -WorkflowPid $PID } catch { Write-Host "PC holds: release skipped ($($_.Exception.Message))." }
 }
 
 function Invoke-DlnaWorkflowQuitCleanup {
@@ -585,7 +583,7 @@ function Invoke-DlnaWorkflowQuitCleanup {
     $subst = $null
     if (-not $DryRun.IsPresent) {
         Close-PlaylistQuestXrBeforeQuit
-        Release-PlaylistRgbWebcamOnQuit
+        Release-PlaylistPcHoldsOnQuit
         try {
             Sync-SkyboxDlnaShareMapping -ExpectedRoot $script:DlnaSegmentRootPreferred -Removed
         } catch {

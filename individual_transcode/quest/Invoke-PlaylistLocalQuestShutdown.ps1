@@ -17,9 +17,9 @@
     2. 3d_playlist_local workflows: Enter in every workflow window (key helper allowed 45 s; not
        delivered = tried again every 5 s, up to 3 times), wait for each to exit (its own quit
        cleanup), Enter again after 60 s, kill after enterExitSec (playlist-quest.json, 180 s);
-    3. RGB webcam: drop the stopped workflows' holds (Invoke-PlaylistRgbWebcam.ps1 -Release); back on
-       30 min after no workflow / companion holds it (nothing opens on the PC any more: a control page tab
-       you opened there closes itself);
+    3. RGB webcam / PC awake: drop the stopped workflows' holds (Invoke-PlaylistPcHolds.ps1 -Release); once
+       no workflow / companion holds them, sleep is back at once and the webcam 30 min later (nothing
+       opens on the PC any more: a control page tab you opened there closes itself);
     4. the companion (launcher shell or its Chromium running):
        a. close its Chromium gracefully (taskkill without /F: profile saved and synced), force after
           30 s: its normal quit runs (Quest tabs / history / SKYBOX / sensor / Wi-Fi off, rclone L:,
@@ -276,8 +276,8 @@ if (-not $targets.Count) {
     }
 }
 
-# 3. RGB webcam: drop the stopped workflows' holds (a companion still running keeps its own).
-Clear-PlaylistRgbWebcamEndedHolds -LogPrefix 'Playlist stop:'
+# 3. RGB webcam / PC awake: drop the stopped workflows' holds (a companion still running keeps its own).
+Clear-PlaylistPcEndedHolds -LogPrefix 'Playlist stop:'
 
 # 4. Companion: its own quit does the Quest teardown (once).
 $questDoneBy = ''

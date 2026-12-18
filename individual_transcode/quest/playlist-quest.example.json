@@ -1,5 +1,7 @@
 {
   "session": true,
+  "rgbWebcamOff": true,
+  "pcAwake": true,
   "controlPage": true,
   "openWaitMinutes": 0,
   "player": "xr",
