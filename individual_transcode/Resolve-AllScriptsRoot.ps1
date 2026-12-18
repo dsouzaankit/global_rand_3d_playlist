@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   The "scripts root" is the folder that holds 3d_playlist_local\, py_venv1\, setup_venv.bat,
-  AutoHotkey\, Skybox_vr_pc\ and "iOS apps\". Copy that whole folder to any drive / path and the
+  AutoHotkey\ and "iOS apps\". Copy that whole folder to any drive / path and the
   workflows find it in this order:
 
     1. $env:ALL_SCRIPTS_ROOT (process, then User-scope environment variable)
@@ -46,7 +46,7 @@ function Test-AllScriptsRoot {
 }
 
 function Get-AllScriptsRootPointerPath {
-    # LocalApplicationData, not %APPDATA%\3d_playlist_local (that folder is the DLNA segment store / Skybox share).
+    # LocalApplicationData, not %APPDATA%\3d_playlist_local (that folder is the DLNA segment store).
     $appData = [Environment]::GetFolderPath('LocalApplicationData')
     if ([string]::IsNullOrWhiteSpace($appData)) { $appData = $env:LOCALAPPDATA }
     if ([string]::IsNullOrWhiteSpace($appData)) { return $null }

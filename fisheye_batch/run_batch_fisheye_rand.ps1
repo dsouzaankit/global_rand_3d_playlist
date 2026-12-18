@@ -54,14 +54,14 @@ if (-not (Test-Path -LiteralPath $randPathsScript -PathType Leaf)) {
 . $randPathsScript
 $playlistLocal = $projectRoot
 $syncSource = Get-RandTranscodeSyncSource
-# Synced helpers (Quest session, XR page, Skybox_vr_pc) look here for quest_tools / py_venv1.
+# Synced helpers (Quest session, XR page) look here for quest_tools / py_venv1.
 $allScriptsRoot = Get-RandAllScriptsRoot -ProjectRoot $projectRoot
 if ($allScriptsRoot) {
     Write-Host "Scripts root: $allScriptsRoot"
     $env:ALL_SCRIPTS_ROOT = $allScriptsRoot
 }
 
-# Ensure Skybox DLNA root (dummy subst M: + AppData store) before any Join-Path on M:\... (pwsh validates drive letters).
+# Ensure DLNA root (dummy subst M: + AppData store) before any Join-Path on M:\... (pwsh validates drive letters).
 $leafEarly = Join-Path $syncSource 'individual_transcode\Invoke-LeafFfmpegControl.ps1'
 if (-not (Test-Path -LiteralPath $leafEarly -PathType Leaf)) {
     $leafEarly = Join-Path $projectRoot 'individual_transcode\Invoke-LeafFfmpegControl.ps1'

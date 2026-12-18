@@ -7,21 +7,15 @@ Run sequence:
 # Canonical:     <root>\global_rand_3d_playlist  (run here; no F:\all_scripts hub)
 # Transcode:     robocopy from <root>\3d_playlist_local\individual_transcode on batch start
 # Other deps:    <root>\py_venv1, <root>\setup_venv.bat, <root>\AutoHotkey
-#                Skybox PC client helpers: git submodule Skybox_vr_pc (github.com/dsouzaankit/skybox-vr-pc)
-#                After clone: git submodule update --init. Override root with SKYBOX_VR_PC_ROOT.
+#                Skybox PC client: no longer used (not started, mapped or quit by any workflow).
 # selective_stdize / faststart: not run from this tree. Media-folder 3d_playlist_local batches
 #   remux MP4/MOV/M4V in place only when codecs are AVFoundation-incompatible (not H.264/HEVC
 #   + AAC; MPEG-4 Visual/mp4v counts as incompatible, H.264/avc1 does not) and moov is at EOF, and encode vertical clips to standardized\. No IPA needed.
-# DLNA output:   M:\m1_media\3d_fullsbs_trans  (Skybox PC-client share; dummy subst M: during run via
+# DLNA output:   M:\m1_media\3d_fullsbs_trans  (dummy subst M: during run via
 #                Ensure-DlnaSegmentRoot; never a real M: volume; quit clears dummy letter)
 #   If a real M: (or subst to some other folder) is already mapped, a free D-Z letter is used
-#   ({letter}:\m1_media\3d_fullsbs_trans) and Skybox Add folders is remapped to that path.
-#   On start: Skybox PC client if idle via the Skybox_vr_pc submodule (exe / Steam, hide to tray,
-#     wait for :8018), maps the AirScreen share (p_cld_media from skybox_vr_pc.config.json), then
-#     adds/updates Add folders 3d_fullsbs_trans. Does not touch Loop Segments pcld_ios_media / L:.
-#   Set 3D_PLAYLIST_SKIP_SKYBOX=1 to skip launching Skybox (mappings still sync if it is already up).
-#   If Skybox is already running, the started-by-workflow marker is kept (hidden pass-2 / leaf children
-#     must not wipe it). Explorer context-menu quit obfuscates AppData before the close pause and skips
+#   ({letter}:\m1_media\3d_fullsbs_trans).
+#   Explorer context-menu quit obfuscates AppData before the close pause and skips
 #     that obfuscate only when a follow-up batch process actually started.
 #   Leftover dummy f1_media\ / k1_media\ parents under the subst mount are removed when empty.
 #   av1_qsv GPU encode stays on for all minute-segment exports (flat DLNA, fisheye pass-1+2,
@@ -33,7 +27,7 @@ Run sequence:
 #     any <sha256>.tmp media and .avs (via .dlna_obf_map.json) from a prior quit. If a leftover
 #     clear dest already exists (crashed run / 0-byte 3d_op), overwrite it with the mapped .tmp.
 #     Unmapped .tmp (empty/missing map) stay hashed — Cleanup-DlnaSegmentRoot.ps1 to delete.
-#   Run quit (both batches finally): Invoke-DlnaWorkflowQuitCleanup removes Skybox Add-folders 3d_fullsbs_trans and the Skybox_vr_pc AirScreen share, then obfuscates media and .avs to
+#   Run quit (both batches finally): Invoke-DlnaWorkflowQuitCleanup obfuscates media and .avs to
 #     <sha256(relativePath)>.tmp (scrambled .dlna_obf_map.json; includes fisheye_temp\avs\*.avs),
 #     then Remove-DlnaSegmentRootSubst (clears dummy subst M: + junction).
 #   On error: same obfuscate, but -KeepLogs retains *.log / logs\ (including fisheye_temp\logs).
@@ -154,7 +148,7 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #   individual_transcode\Start-PlaylistQuestSession.ps1 -WorkflowPid <batch window> -WorkflowName hybrid|fisheye,
 #   so the Quest side comes up while you pick the start clip.
 #   Needs <root>\quest_tools (or QUEST_TOOLS_REPO) and pwsh 7; missing either only prints a line.
-#   The batch sets ALL_SCRIPTS_ROOT to <root> (see the top of this file) so the synced helpers find quest_tools, py_venv1 and Skybox_vr_pc.
+#   The batch sets ALL_SCRIPTS_ROOT to <root> (see the top of this file) so the synced helpers find quest_tools and py_venv1.
 #   What it does (details: individual_transcode\quest\README.md and the quest_tools README):
 #     - RGB webcam off (Windows Hello face unlock uses the IR camera in low light) and no PC sleep on lid
 #       close or when idle, battery or plugged in, while the batch runs, whether or not the Quest session

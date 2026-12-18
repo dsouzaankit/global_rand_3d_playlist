@@ -119,7 +119,7 @@ if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
 }
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
     try {
-        [void](Ensure-DlnaSegmentRoot -SkipSkyboxClient)
+        [void](Ensure-DlnaSegmentRoot)
         if ((Get-Command Test-DlnaPlaceholderSharePath -ErrorAction SilentlyContinue) -and
             (Test-DlnaPlaceholderSharePath -Path $FisheyeTempLogsRoot) -and
             (Get-Command Get-FisheyeTempRoot -ErrorAction SilentlyContinue)) {

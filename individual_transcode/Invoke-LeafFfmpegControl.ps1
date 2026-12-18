@@ -21,9 +21,8 @@ $script:LeafFfmpegOutputLeaves = @(
     '3d_op_00_VR190.mkv', '3d_op_01_VR190.mkv', '3d_op_%02d_VR190.mkv'
 )
 # Minute segments: flat -> ...\flat\, fisheye -> ...\fisheye\, hybrid batch -> ...\hybrid\ (under this root).
-# Preferred path is the Skybox web-client DLNA share folder (dummy subst, AppData store).
-# Prefer M:; if M: is a real volume or someone else's subst, pick a free D-Z letter
-# and warn to remap the folder in the Skybox PC client.
+# Preferred path is the dummy subst over the AppData store (served to the Quest by the XR page).
+# Prefer M:; if M: is a real volume or someone else's subst, pick a free D-Z letter.
 $script:DlnaSegmentRootShareParent = 'm1_media'
 $script:DlnaSegmentRootShareParentLegacyNames = @('f1_media', 'k1_media')
 $script:DlnaSegmentRootShareRelative = 'm1_media\3d_fullsbs_trans'
@@ -37,7 +36,7 @@ $script:DlnaExportSegmentKeepCountDefault = 2
 $script:DlnaSegmentRootEnsured = $false
 $script:DlnaSegmentRootEnsureMode = ''
 $script:DlnaWorkflowQuitCleanupDone = $false
-# Quit hides media from DLNA/Skybox by renaming; startup restores. Manual Cleanup-DlnaSegmentRoot.ps1 deletes.
+# Quit hides media by renaming; startup restores. Manual Cleanup-DlnaSegmentRoot.ps1 deletes.
 # Example: hybrid\3d_op_00_Full_SBS.mkv -> hybrid\<sha256(relpath)>.tmp (+ scrambled .dlna_obf_map.json).
 $script:DlnaObfuscationMapLeaf = '.dlna_obf_map.json'
 $script:DlnaObfuscationMapMagic = 'DLNAOBF1:'
@@ -159,7 +158,7 @@ function Get-DlnaFreeDriveLetters {
     return @($free)
 }
 
-function Write-DlnaSkyboxDriveConflictWarning {
+function Write-DlnaDriveConflictWarning {
     param(
         [Parameter(Mandatory = $true)][string] $PreferredLetter,
         [Parameter(Mandatory = $true)][string] $ActualLetter
@@ -168,17 +167,8 @@ function Write-DlnaSkyboxDriveConflictWarning {
     $actual = $ActualLetter.TrimEnd(':').ToUpperInvariant().Substring(0, 1)
     $actualPath = ('{0}:\{1}' -f $actual, $script:DlnaSegmentRootShareRelative)
     Write-Warning ("Drive {0}: is in use. Dummy DLNA is {1} for this run." -f $preferred, $actualPath)
-    Write-Warning ("If Skybox is running, the workflow will try to update Add folders to {0}. Otherwise add that path yourself." -f $actualPath)
 }
 
-
-# Skybox PC client: process + AirScreen share from the Skybox_vr_pc submodule;
-# 3d_fullsbs_trans mapping and workflow-started marker in Get-PlaylistSkybox.ps1.
-$playlistSkybox = Join-Path $PSScriptRoot 'Get-PlaylistSkybox.ps1'
-if (-not (Test-Path -LiteralPath $playlistSkybox -PathType Leaf)) {
-    throw ("Get-PlaylistSkybox.ps1 not found: {0}" -f $playlistSkybox)
-}
-. $playlistSkybox
 
 function Resolve-DlnaSegmentRootDriveLetter {
     param([Parameter(Mandatory = $true)][string] $SubstMount)
@@ -201,7 +191,7 @@ function Resolve-DlnaSegmentRootDriveLetter {
             Write-Host ("DLNA root: moved dummy subst {0}: -> preferred {1}:." -f $ourLetter, $preferred)
             return $preferred
         }
-        Write-DlnaSkyboxDriveConflictWarning -PreferredLetter $preferred -ActualLetter $ourLetter
+        Write-DlnaDriveConflictWarning -PreferredLetter $preferred -ActualLetter $ourLetter
         return $ourLetter
     }
     if (-not $preferredTaken) {
@@ -213,7 +203,7 @@ function Resolve-DlnaSegmentRootDriveLetter {
             $preferred, $SubstMount)
     }
     $picked = [string]($free | Get-Random)
-    Write-DlnaSkyboxDriveConflictWarning -PreferredLetter $preferred -ActualLetter $picked
+    Write-DlnaDriveConflictWarning -PreferredLetter $preferred -ActualLetter $picked
     return $picked
 }
 
@@ -333,16 +323,13 @@ function Ensure-DlnaSegmentRoot {
       Resolve the DLNA segment root used by flat / fisheye / hybrid workflows.
       Always store under %AppData%\3d_playlist_local. During the run, subst a dummy letter
       to %AppData%\m1_media_dlna_subst + junction so {letter}:\m1_media\3d_fullsbs_trans is the
-      Skybox share path (prefer M:; random free D-Z if M: is taken - remap that folder in the Skybox PC client).
+      live path (prefer M:; random free D-Z if M: is taken).
       Never write onto a real M:.
       Quit clears the dummy letter we mapped. Used by flat, fisheye, and hybrid.
       On ensure, restores any <sha256>.tmp media left from a prior quit (via .dlna_obf_map.json).
-      Starts the Skybox PC client if idle via the Skybox_vr_pc submodule (tray hide + AirScreen share),
-      then adds the live 3d_fullsbs_trans Add-folders mapping. Log/manual cleanup passes -SkipSkyboxClient.
     #>
     param(
-        [switch] $Force,
-        [switch] $SkipSkyboxClient
+        [switch] $Force
     )
     if ($script:DlnaSegmentRootEnsured -and -not $Force.IsPresent) {
         return $script:DlnaSegmentRootDefault
@@ -389,25 +376,12 @@ function Ensure-DlnaSegmentRoot {
         if (-not (Test-DlnaSegmentRootDrivePresent -Letter $letter)) {
             throw ("Failed to subst dummy {0}: -> {1}: {2}" -f $letter, $substMount, $substOut)
         }
-        Write-Host ("DLNA root: dummy {0}: subst -> {1} (store %AppData%\{2}; Skybox path {3})." -f `
+        Write-Host ("DLNA root: dummy {0}: subst -> {1} (store %AppData%\{2}; path {3})." -f `
             $letter, $substMount, $script:DlnaSegmentRootAppDataLeaf, $preferred)
     }
 
     if (-not (Test-Path -LiteralPath $preferred -PathType Container)) {
-        throw ("Dummy subst is mapped but preferred Skybox path is missing: {0}" -f $preferred)
-    }
-
-    if (-not $SkipSkyboxClient.IsPresent) {
-        try {
-            [void](Start-SkyboxPcClientIfNeeded)
-        } catch {
-            Write-Warning ("Skybox PC client start failed: {0}" -f $_.Exception.Message)
-        }
-        try {
-            Sync-SkyboxDlnaShareMapping -ExpectedRoot $preferred
-        } catch {
-            Write-Warning ("Skybox PC client folder-mapping check failed: {0}" -f $_.Exception.Message)
-        }
+        throw ("Dummy subst is mapped but preferred path is missing: {0}" -f $preferred)
     }
 
     return (Complete-DlnaSegmentRootEnsure -Root $preferred -Mode 'appdata-subst')
@@ -563,9 +537,8 @@ function Invoke-DlnaWorkflowQuitCleanup {
     .SYNOPSIS
       Idempotent workflow quit: obfuscate media under DLNA root, then remove dummy M: (or fallback) subst.
       Safe to call from parent finally and from the robocopy re-invoke wrapper finally
-      (success, abort, timeout). Removes Skybox Add-folders 3d_fullsbs_trans nodes while
-      the client is still up, unmaps the Skybox_vr_pc AirScreen share, quits Skybox only if this
-      workflow started it, obfuscates media, then drops dummy subst. Already-running Skybox is left alone.
+      (success, abort, timeout).
+      Obfuscates media, then drops dummy subst.
     #>
     param(
         [switch] $KeepLogs,
@@ -584,16 +557,6 @@ function Invoke-DlnaWorkflowQuitCleanup {
     if (-not $DryRun.IsPresent) {
         Close-PlaylistQuestXrBeforeQuit
         Release-PlaylistPcHoldsOnQuit
-        try {
-            Sync-SkyboxDlnaShareMapping -ExpectedRoot $script:DlnaSegmentRootPreferred -Removed
-        } catch {
-            Write-Warning ("Skybox PC client mapping cleanup on quit failed: {0}" -f $_.Exception.Message)
-        }
-        try {
-            Stop-SkyboxPcClient -OnlyIfWorkflowStarted
-        } catch {
-            Write-Warning ("Skybox PC client quit failed: {0}" -f $_.Exception.Message)
-        }
     }
     try {
         $obfRoot = ''
@@ -1070,7 +1033,7 @@ function Obfuscate-DlnaSegmentRootMedia {
         }
     } catch {
         try {
-            $rootFull = Ensure-DlnaSegmentRoot -SkipSkyboxClient
+            $rootFull = Ensure-DlnaSegmentRoot
         } catch {
             $rootFull = $script:DlnaSegmentRootPreferred
         }
@@ -1198,7 +1161,7 @@ function Clear-DlnaSegmentRootContents {
     .SYNOPSIS
       Delete/truncate files under 3d_fullsbs_trans (segments + fisheye_temp).
       Used by manual Cleanup-DlnaSegmentRoot.ps1 (playlist root) - workflows obfuscate media on quit instead.
-      Keeps the Skybox DLNA share folder and recreates empty flat/fisheye/hybrid/fisheye_temp trees.
+      Keeps the DLNA share folder and recreates empty flat/fisheye/hybrid/fisheye_temp trees.
     .PARAMETER KeepLogs
       Skip deleting *.log files and anything under a logs\ folder (e.g. fisheye_temp\logs).
     #>
@@ -1212,7 +1175,7 @@ function Clear-DlnaSegmentRootContents {
     $rootFull = $null
     try {
         if ([string]::IsNullOrWhiteSpace($Root)) {
-            $rootFull = Ensure-DlnaSegmentRoot -SkipSkyboxClient
+            $rootFull = Ensure-DlnaSegmentRoot
         } else {
             $rootFull = [System.IO.Path]::GetFullPath($Root)
         }

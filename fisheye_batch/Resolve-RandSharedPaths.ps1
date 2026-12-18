@@ -12,7 +12,7 @@ foreach ($resolver in @(
 }
 
 function Get-RandAllScriptsRoot {
-    # Scripts root, or $null when none is found. The synced Quest / XR / Skybox helpers read it as ALL_SCRIPTS_ROOT.
+    # Scripts root, or $null when none is found. The synced Quest / XR helpers read it as ALL_SCRIPTS_ROOT.
     param([string] $ProjectRoot = '')
     if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { $ProjectRoot = $script:RandProjectRoot }
     if (Get-Command Resolve-AllScriptsRoot -ErrorAction SilentlyContinue) {

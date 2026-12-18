@@ -99,11 +99,10 @@ if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
     . $leafFfmpegControlScript
 }
 $script:FisheyeAllowEnterCancel = $ContextMenu.IsPresent -and -not $ChaseWorker.IsPresent
-# Recreate dummy M:\m1_media\3d_fullsbs_trans (Skybox DLNA path) via %AppData% junction+subst.
-# Hidden pass-2 worker must not start/stop Skybox or clear the parent's started-by-workflow marker.
+# Recreate dummy M:\m1_media\3d_fullsbs_trans (DLNA path) via %AppData% junction+subst.
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
     if ($ChaseOnly.IsPresent -or $ChaseWorker.IsPresent) {
-        [void](Ensure-DlnaSegmentRoot -Force -SkipSkyboxClient)
+        [void](Ensure-DlnaSegmentRoot -Force)
     } else {
         [void](Ensure-DlnaSegmentRoot -Force)
     }
@@ -1816,7 +1815,7 @@ finally {
                 }
             }
             if (-not $fisheyeBatchFollowUpStarted) {
-                Write-Host 'Context-menu quit: stopping Skybox (if this run started it), obfuscating AppData store...'
+                Write-Host 'Context-menu quit: obfuscating AppData store...'
                 [void](Invoke-ContextMenuDlnaQuitCleanup -ExitCode $exitCode)
             }
         } catch {

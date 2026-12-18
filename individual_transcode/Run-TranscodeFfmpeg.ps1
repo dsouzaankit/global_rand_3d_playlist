@@ -269,10 +269,10 @@ if ($ContextMenu.IsPresent -and [string]::IsNullOrWhiteSpace($SegmentNameSuffix)
         'Full_SBS'
     }
 }
-# Recreate dummy M:\m1_media\3d_fullsbs_trans (Skybox DLNA path) via %AppData% junction+subst.
+# Recreate dummy M:\m1_media\3d_fullsbs_trans (DLNA path) via %AppData% junction+subst.
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
     if ($SkipOrchestrator.IsPresent -or $OrchestratorPid -gt 0) {
-        [void](Ensure-DlnaSegmentRoot -Force -SkipSkyboxClient)
+        [void](Ensure-DlnaSegmentRoot -Force)
     } else {
         [void](Ensure-DlnaSegmentRoot -Force)
     }
@@ -1958,7 +1958,7 @@ if ($exitCode -ne 0 -and $NoLogFile) {
 
 try {
     if ($ContextMenu.IsPresent -and -not $DryRun.IsPresent -and -not $contextMenuHandedOffQuit -and $OrchestratorPid -le 0) {
-        Write-Host 'Context-menu quit: stopping Skybox (if this run started it), obfuscating AppData store...'
+        Write-Host 'Context-menu quit: obfuscating AppData store...'
         [void](Invoke-ContextMenuDlnaQuitCleanup -ExitCode $exitCode)
     }
 } catch {

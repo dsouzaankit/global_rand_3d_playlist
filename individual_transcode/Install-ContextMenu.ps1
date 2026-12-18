@@ -43,14 +43,14 @@ if (-not (Test-Path -LiteralPath $v360Prepare)) {
 }
 
 # %L = long path; Explorer expands it before PowerShell runs.
-# Keep M:\m1_media\3d_fullsbs_trans in the registry so Skybox DLNA share path stays stable;
+# Keep M:\m1_media\3d_fullsbs_trans in the registry so the DLNA path stays stable;
 # Ensure-DlnaSegmentRoot maps that path via dummy subst M: + %AppData% junction.
 $leafFfmpegControlScript = Join-Path $installDir 'Invoke-LeafFfmpegControl.ps1'
 if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
     . $leafFfmpegControlScript
 }
 $dlnaSegmentRoot = if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
-    Ensure-DlnaSegmentRoot -SkipSkyboxClient
+    Ensure-DlnaSegmentRoot
 } else {
     'M:\m1_media\3d_fullsbs_trans'
 }
