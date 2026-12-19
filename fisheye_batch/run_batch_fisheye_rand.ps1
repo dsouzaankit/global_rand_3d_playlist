@@ -1088,12 +1088,15 @@ try {
     }
 }
 catch [System.UnauthorizedAccessException] {
+    # First, before the waits below: iCloud needs time to bring hotspot_hold.txt to the phone.
+    if (Get-Command Release-PlaylistHotspotHoldOnQuit -ErrorAction SilentlyContinue) { Release-PlaylistHotspotHoldOnQuit }
     Write-Warning "Access denied for mutex '$mutexName'."
     $batchFatalError = $true
     if ($batchExitCode -eq 0) { $batchExitCode = 1 }
     Start-Sleep -Seconds 8
 }
 catch {
+    if (Get-Command Release-PlaylistHotspotHoldOnQuit -ErrorAction SilentlyContinue) { Release-PlaylistHotspotHoldOnQuit }
     $errText = if ($_.Exception) { $_.Exception.Message } else { [string]$_ }
     Write-Warning "Batch stopped: $errText"
     $batchFatalError = $true
@@ -1102,6 +1105,7 @@ catch {
     Start-Sleep -Seconds 12
 }
 finally {
+    if (Get-Command Release-PlaylistHotspotHoldOnQuit -ErrorAction SilentlyContinue) { Release-PlaylistHotspotHoldOnQuit }
     if ($batchTranscriptActive) {
         try { Stop-Transcript | Out-Null } catch { }
         $batchTranscriptActive = $false

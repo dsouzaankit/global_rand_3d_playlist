@@ -10,6 +10,9 @@
     -Release at workflow end (Invoke-DlnaWorkflowQuitCleanup in Invoke-LeafFfmpegControl.ps1), and as a
              fallback with -WorkflowPid 0 (only holders that have ended) after End session / once every
              workflow is gone, since a killed window never ran its own quit.
+    -Release -HotspotOnly at the very start of the quit (Release-PlaylistHotspotHoldOnQuit, same file): only
+             the iPhone hotspot hold, so iCloud has the rest of the cleanup to bring hotspot_hold.txt to the
+             phone before it is unplugged. -AllSessions: every workflow's and the companion's (End session).
   Never fails or stops the workflow: any problem is one line.
 
   windows_tools: $env:WINDOWS_TOOLS_REPO, else <scripts root>\windows_tools (Resolve-AllScriptsRoot.ps1),
@@ -21,6 +24,8 @@
 param(
     [Parameter(ParameterSetName = 'Hold', Mandatory)][switch] $Hold,
     [Parameter(ParameterSetName = 'Release', Mandatory)][switch] $Release,
+    [Parameter(ParameterSetName = 'Release')][switch] $HotspotOnly,
+    [Parameter(ParameterSetName = 'Release')][switch] $AllSessions,
     [int] $WorkflowPid = $PID,
     [string] $WorkflowName = ''
 )
@@ -42,6 +47,14 @@ try {
         return
     }
 
+    if ($HotspotOnly) {
+        $hotspot = Join-Path (Split-Path -Parent $tool) 'Set-HotspotHold.ps1'
+        if (-not (Test-Path -LiteralPath $hotspot -PathType Leaf)) { return }
+        $which = if ($AllSessions) { @{ AllSessions = $true } } else { @{ HolderPid = $WorkflowPid } }
+        $r = & $hotspot -Release @which -PassThru -Quiet | Select-Object -Last 1
+        if ($r) { Write-Host "iPhone hotspot: $($r.Message)" }
+        return
+    }
     if ($Release) { & $tool -Release -HolderPid $WorkflowPid; return }
 
     $cfg = $null

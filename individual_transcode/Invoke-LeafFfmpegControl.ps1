@@ -522,6 +522,16 @@ function Close-PlaylistQuestXrBeforeQuit {
     }
 }
 
+# iPhone hotspot hold: released first, as soon as the workflow starts to end (its catch / finally), so
+# iCloud has the rest of the cleanup to bring hotspot_hold.txt to the phone before it is unplugged.
+# The other holds follow in Release-PlaylistPcHoldsOnQuit. Same process rule; runs once; never throws.
+function Release-PlaylistHotspotHoldOnQuit {
+    if ([string]$env:PLAYLIST_PC_HOLDS_PID -ne [string]$PID) { return }
+    if ($script:PlaylistHotspotHoldReleased) { return }
+    $script:PlaylistHotspotHoldReleased = $true
+    try { & (Join-Path $PSScriptRoot 'Invoke-PlaylistPcHolds.ps1') -Release -HotspotOnly -WorkflowPid $PID } catch { Write-Host "iPhone hotspot: release skipped ($($_.Exception.Message))." }
+}
+
 # RGB webcam / PC awake holds (Start-PlaylistQuestSession.ps1 sets PLAYLIST_PC_HOLDS_PID to the workflow
 # PID): release them at quit. Each comes back only when no other workflow / the Loop Segments companion
 # still holds it. Only in the workflow process itself; never throws.
@@ -553,6 +563,7 @@ function Invoke-DlnaWorkflowQuitCleanup {
     $obf = $null
     $subst = $null
     if (-not $DryRun.IsPresent) {
+        Release-PlaylistHotspotHoldOnQuit
         Close-PlaylistQuestXrBeforeQuit
         Release-PlaylistPcHoldsOnQuit
     }

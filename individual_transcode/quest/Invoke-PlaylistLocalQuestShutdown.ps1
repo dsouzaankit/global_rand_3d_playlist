@@ -10,6 +10,8 @@
   workflow or companion is left). One run at a time. Every step is skipped when its part is not running.
   Progress: %TEMP%\loopsegments-playlist-shutdown.json (shown on the control page).
 
+    First the iPhone hotspot holds of every workflow and the companion are dropped, so iCloud has the whole
+       shutdown to bring hotspot_hold.txt to the phone (a hold toggled by hand stays);
     0. stop the workflows' keep-awake, a pending page open and the natural-end cleanup helper
        (this run does that cleanup);
     1. the XR page (Close-PlaylistLocalQuestXrTabs.ps1): its Quest Browser tabs closed first, so
@@ -197,6 +199,12 @@ $parts = @()
 if ($sessions.Count) { $parts += ('3d_playlist_local ({0})' -f (@($sessions | ForEach-Object { $_.name }) -join ', ')) }
 if ($companion.Count) { $parts += 'Loop Segments companion' }
 Set-ShutdownStep -Name 'Session' -Result $(if ($parts.Count) { 'stopping ' + ($parts -join ' + ') } else { 'no workflow or companion running - Quest cleanup only' })
+
+# Before anything slow: hotspot_hold.txt back to 0 for all that is stopped below (iCloud needs time).
+try {
+    & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release -HotspotOnly -AllSessions 6>&1 |
+        ForEach-Object { Write-QuestLog "Playlist stop: $_" }
+} catch {}
 
 # 0. Helpers this run replaces.
 foreach ($h in @(Get-PlaylistQuestHelperProcesses -Pattern '*-OpenControlPage*')) { try { Stop-Process -Id $h.ProcessId -Force } catch {} }
