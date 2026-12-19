@@ -18,13 +18,14 @@
        nothing streams the segments while the workflows' quit renames them;
     2. 3d_playlist_local workflows: Enter in every workflow window (key helper allowed 45 s; not
        delivered = tried again every 5 s, up to 3 times), wait for each to exit (its own quit
-       cleanup), Enter again after 60 s, kill after enterExitSec (playlist-quest.json, 180 s);
+       cleanup), Enter again after 60 s, kill after enterExitSec (playlist-quest.json, 180 s), or
+       cleanupExitSec (600 s) for one that is already in its own quit cleanup;
     3. RGB webcam / PC awake: drop the stopped workflows' holds (Invoke-PlaylistPcHolds.ps1 -Release); once
        no workflow / companion holds them, sleep is back at once and the webcam 30 min later (nothing
        opens on the PC any more: a control page tab you opened there closes itself);
     4. the companion (launcher shell or its Chromium running):
        a. close its Chromium gracefully (taskkill without /F: profile saved and synced), force after
-          30 s: its normal quit runs (Quest tabs / history / SKYBOX / sensor / Wi-Fi off, rclone L:,
+          90 s (a slow PC needs it): its normal quit runs (Quest tabs / history / SKYBOX / sensor / Wi-Fi off, rclone L:,
           Keep Alive, iPhone Home: the Loop Segments app). Its tab and history step covers every
           page in quest_tools' shared origin list (the control page and the XR page included);
        b. wait (<= 180 s) for its Quest step in the log ("Cleanup: finished") or the after-quit
@@ -238,6 +239,10 @@ if (-not $targets.Count) {
     Set-ShutdownStep -Name 'Workflows' -Result "Enter sent to $who - waiting for exit..." -Level running
     $limit = 180
     try { if ($null -ne $cfg.enterExitSec) { $limit = [int]$cfg.enterExitSec } } catch {}
+    $cleanupLimit = 600
+    try { if ($null -ne $cfg.cleanupExitSec) { $cleanupLimit = [int]$cfg.cleanupExitSec } } catch {}
+    $toldCleanup = $false
+    $killed = @()
     $resent = $false
     # Enter not delivered (helper timed out / failed): try again after 5 s, up to 3 times, before
     # the usual 60 s resend - else the window just waits a minute for a key it never got.
@@ -246,7 +251,11 @@ if (-not $targets.Count) {
     while ($true) {
         $alive = @($targets | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         $elapsed = ([DateTime]::UtcNow - $enterAt).TotalSeconds
-        if (-not $alive.Count) { Set-ShutdownStep -Name 'Workflows' -Result ('{0}: exited ({1:0} s)' -f $who, $elapsed); break }
+        if (-not $alive.Count) {
+            if (-not $killed.Count) { Set-ShutdownStep -Name 'Workflows' -Result ('{0}: exited ({1:0} s)' -f $who, $elapsed) }
+            else { Set-ShutdownStep -Name 'Workflows' -Result ('killed {0}; the rest exited ({1:0} s)' -f ($killed -join ', '), $elapsed) -Level warn }
+            break
+        }
         if (-not $k.ok -and $quickTries -lt 3 -and ([DateTime]::UtcNow - $lastTryAt).TotalSeconds -ge 5) {
             $quickTries++
             $k = Send-WorkflowEnter -Pids $alive
@@ -264,14 +273,29 @@ if (-not $targets.Count) {
         }
         if (-not $resent -and $elapsed -ge 60) {
             $resent = $true
-            [void](Send-WorkflowEnter -Pids $alive)
-            Write-QuestLog "Playlist stop: workflow still running after 60 s - Enter sent again (pid $($alive -join ', '))."
+            # One already cleaning up has had its Enter.
+            $quitting = @(Select-PlaylistQuittingPids -Pids $alive)
+            $idle = @($alive | Where-Object { $quitting -notcontains $_ })
+            if ($idle.Count) {
+                [void](Send-WorkflowEnter -Pids $idle)
+                Write-QuestLog "Playlist stop: workflow still running after 60 s - Enter sent again (pid $($idle -join ', '))."
+            }
         }
         if ($limit -gt 0 -and $elapsed -ge $limit) {
-            $n = 0
-            foreach ($id in $alive) { $n += Stop-WorkflowTree -Root $id }
-            Set-ShutdownStep -Name 'Workflows' -Result ("killed after {0} s (pid {1}, {2} process(es))" -f $limit, ($alive -join ', '), $n) -Level warn
-            break
+            # Past the limit: kill one that does nothing; one in its own cleanup gets until cleanupExitSec.
+            $quitting = @(Select-PlaylistQuittingPids -Pids $alive)
+            $kill = @($alive | Where-Object {
+                    (Get-PlaylistStopDecision -ElapsedSec $elapsed -LimitSec $limit -CleanupLimitSec $cleanupLimit -Quitting ($quitting -contains $_)) -eq 'kill' })
+            foreach ($id in $kill) {
+                $n = Stop-WorkflowTree -Root $id
+                $killed += ('pid {0} after {1:0} s ({2} process(es){3})' -f $id, $elapsed, $n, $(if ($quitting -contains $id) { ', during its cleanup' } else { '' }))
+            }
+            if ($kill.Count -eq $alive.Count) { Set-ShutdownStep -Name 'Workflows' -Result ('killed ' + ($killed -join ', ')) -Level warn; break }
+            if (-not $toldCleanup) {
+                $toldCleanup = $true
+                Write-QuestLog "Playlist stop: workflow is still cleaning up (pid $($quitting -join ', ')) - waiting up to $cleanupLimit s in all."
+                Set-ShutdownStep -Name 'Workflows' -Result "still cleaning up (slow PC?) - waiting up to $cleanupLimit s in all..." -Level running
+            }
         }
         if ($limit -le 0 -and $elapsed -ge 600) {
             Set-ShutdownStep -Name 'Workflows' -Result ("still running (pid {0}); enterExitSec=0 never kills it" -f ($alive -join ', ')) -Level warn
@@ -299,8 +323,9 @@ if (-not $companion.Count) {
     $chrome = @($companion | Where-Object { $_.Name -eq 'chrome.exe' })
     foreach ($c in $chrome) { try { & taskkill.exe /PID ([int]$c.ProcessId) 2>&1 | Out-Null } catch {} }
     $forced = $false
+    $chromeCloseSec = 90
     while (@(Get-PlaylistQuestCompanionProcesses | Where-Object { $_.Name -eq 'chrome.exe' }).Count) {
-        if (((Get-Date) - $closeAt).TotalSeconds -ge 30) {
+        if (((Get-Date) - $closeAt).TotalSeconds -ge $chromeCloseSec) {
             foreach ($c in @(Get-PlaylistQuestCompanionProcesses | Where-Object { $_.Name -eq 'chrome.exe' })) { try { Stop-Process -Id $c.ProcessId -Force } catch {} }
             $forced = $true
             break
@@ -320,7 +345,7 @@ if (-not $companion.Count) {
             -not @(Get-PlaylistQuestHelperProcesses -Pattern '*-ClearHistory*').Count) { break }
         Start-Sleep -Seconds 2
     }
-    $how = if ($forced) { 'Chromium force-closed after 30 s' } else { 'Chromium closed' }
+    $how = if ($forced) { "Chromium force-closed after $chromeCloseSec s" } else { 'Chromium closed' }
     switch ($questDoneBy) {
         'companion' { Set-ShutdownStep -Name 'Companion' -Result "$how; its quit cleaned up the Quest" }
         'helper' { Set-ShutdownStep -Name 'Companion' -Result "$how; its quit left the history delete to the after-quit helper (headset not worn)" -Level warn }

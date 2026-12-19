@@ -30,6 +30,7 @@ $env:QUEST_TOOLS_REPO = $script:QuestToolsRepo
 . (Join-Path $script:QuestToolsRepo 'QuestTools.ps1')
 try { Initialize-QuestToolsFromSettings } catch {}
 $script:PlaylistQuestHeadset = Join-Path $script:QuestToolsRepo 'Invoke-QuestHeadset.ps1'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'PlaylistPcPace.ps1')
 
 # ---- Settings ----
 
@@ -43,6 +44,7 @@ $script:PlaylistQuestDefaults = [ordered]@{
     xrHost          = 'auto'    # 'auto' | 'ip' | a host name
     historyOrigins  = @()       # extra origins the cleanup deletes ({pc} = this PC's address)
     enterExitSec    = 180       # End session: seconds a workflow window gets after Enter (0 = never kill)
+    cleanupExitSec  = 600       # ... and one that is already in its own quit cleanup (a slow PC)
     hotspotScreen   = $true     # PC on the iPhone hotspot (172.20.10.x): run the "Hotspot Screen On" shortcut at start
     hotspotScreenQuestWaitSec = 600 # its wait for the Quest on adb over the hotspot; the phone goes Home as soon as it (or this PC's Wi-Fi) joins
     pcWifiJoin      = $true     # workflow start: join a saved Wi-Fi on quest_tools' wifiWhitelist when one is in range
@@ -62,6 +64,7 @@ $script:PlaylistQuestLegacyKeys = [ordered]@{
     xrHost          = 'questPlaylistXrHost'
     historyOrigins  = 'questPlaylistHistoryOrigins'
     enterExitSec    = 'questPlaylistEnterExitSec'
+    cleanupExitSec  = ''        # no older key
     hotspotScreen   = ''        # no older key
     hotspotScreenQuestWaitSec = ''
     pcWifiJoin      = ''

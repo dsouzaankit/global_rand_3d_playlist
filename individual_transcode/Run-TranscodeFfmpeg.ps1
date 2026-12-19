@@ -252,6 +252,10 @@ $cpuPlacementScript = Join-Path $thisScriptDir 'Set-FfmpegCpuPlacement.ps1'
 if (Test-Path -LiteralPath $cpuPlacementScript -PathType Leaf) {
     . $cpuPlacementScript
 }
+$pcPaceScript = Join-Path $thisScriptDir 'PlaylistPcPace.ps1'
+if (Test-Path -LiteralPath $pcPaceScript -PathType Leaf) {
+    . $pcPaceScript
+}
 $hybridRouteScript = Join-Path $thisScriptDir 'Resolve-HybridWorkflowRoute.ps1'
 if (Test-Path -LiteralPath $hybridRouteScript -PathType Leaf) {
     . $hybridRouteScript
@@ -1666,6 +1670,10 @@ try {
             $exited = $true
         }
         if ($exited) { break }
+        # Encode speed for the control page's "PC is slow" warning (PlaylistPcPace.ps1).
+        if (Get-Command Update-PlaylistEncodePace -ErrorAction SilentlyContinue) {
+            Update-PlaylistEncodePace -FfmpegPid $ffProc.Id -StdErrPath $ffmpegStdErrLogPath
+        }
         if (Get-Command Invoke-TranscodeConsoleKeyPoll -ErrorAction SilentlyContinue) {
             $enterCancel = $false
             if ($script:TranscodeAllowEnterCancel) {

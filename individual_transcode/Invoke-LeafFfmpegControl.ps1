@@ -523,10 +523,18 @@ function Close-PlaylistQuestXrBeforeQuit {
     }
 }
 
+# Tells End session this workflow is in its quit cleanup, so it waits longer before killing it
+# (PlaylistPcPace.ps1; loaded only here, at quit). Never throws.
+function Set-PlaylistQuitMarkerSafe {
+    $pace = Join-Path $PSScriptRoot 'PlaylistPcPace.ps1'
+    try { if (Test-Path -LiteralPath $pace -PathType Leaf) { . $pace; Set-PlaylistQuitMarker } } catch {}
+}
+
 # iPhone hotspot hold: released first, as soon as the workflow starts to end (its catch / finally), so
 # iCloud has the rest of the cleanup to bring hotspot_hold.txt to the phone before it is unplugged.
 # The other holds follow in Release-PlaylistPcHoldsOnQuit. Same process rule; runs once; never throws.
 function Release-PlaylistHotspotHoldOnQuit {
+    Set-PlaylistQuitMarkerSafe
     if ([string]$env:PLAYLIST_PC_HOLDS_PID -ne [string]$PID) { return }
     if ($script:PlaylistHotspotHoldReleased) { return }
     $script:PlaylistHotspotHoldReleased = $true

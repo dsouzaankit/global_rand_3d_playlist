@@ -165,7 +165,10 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #       "pcAwake": false in individual_transcode\quest\playlist-quest.json.
 #     - Quest proximity sensor off while the batch runs; Quest control page opened in Quest Browser
 #       (PC sign-in link printed in the console). End session presses Enter in this window and
-#       cleans up the Quest (tabs, history, sensor on, Wi-Fi off).
+#       cleans up the Quest (tabs, history, sensor on, Wi-Fi off). A batch already in its own quit cleanup
+#       gets 600 s (cleanupExitSec) instead of 180 s before it is killed.
+#     - The control page warns when the encode runs well below real time, or when the laptop is on battery
+#       with its lid closed (likely cause of a drop to about 1/6 speed): plug it in, or open the lid.
 #     - XR player page served from this PC (xr\serve_xr_page.py, port 18768) playing the DLNA minute
 #       segments; batch-timeout countdown (-BatchTimeoutSec), stall nudge, loops the previous run's
 #       segments until this run writes one; playback recorded in quest_tools' media activity file.

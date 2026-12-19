@@ -8,6 +8,7 @@
 #                    leaf DLNA export; Send-PlaylistLocalSpaceKey.ps1). Badge: paused / playing,
 #                    read from the export ffmpeg processes. End session: Invoke-PlaylistLocalQuestShutdown.ps1,
 #                    detached (progress in %TEMP%\loopsegments-playlist-shutdown.json).
+#   PC warning       encode well below real time, or on battery with the lid closed (..\PlaylistPcPace.ps1).
 #   Segment bitrate  what the next minute segments are encoded at, from the page's PC -> Quest
 #                    speed test (80% of the result, 5-80 Mbps; ..\Get-QuestLanSegmentBitrate.ps1).
 
@@ -17,6 +18,8 @@ $script:PlaylistTilesShutdownPath = Join-Path $env:TEMP 'loopsegments-playlist-s
 $script:PlaylistTilesSpaceScript = Join-Path $PSScriptRoot 'Send-PlaylistLocalSpaceKey.ps1'
 $script:PlaylistTilesShutdownScript = Join-Path $PSScriptRoot 'Invoke-PlaylistLocalQuestShutdown.ps1'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Get-QuestLanSegmentBitrate.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'PlaylistPcPace.ps1')
+try { Initialize-PlaylistPowerNative } catch {}   # Windows reports the lid from here on
 
 # Runs the key helper in its own process (it detaches from its console to attach to the target's)
 # and waits for it: a few seconds at most. Returns the helper's JSON object.
@@ -155,9 +158,18 @@ function Get-PlaylistTilesBitrate {
     return [ordered]@{ mbps = $q.Mbps; measuredMbps = $q.MeasuredMbps; ageMin = $q.AgeMinutes }
 }
 
+# The warning at the top of the tile, or ''. A paused export has no speed (its last one is ignored).
+function Get-PlaylistTilesPcWarning {
+    param([string] $PlaybackState)
+    $speed = if ($PlaybackState -eq 'playing') { Get-PlaylistEncodePace } else { $null }
+    $power = Get-PlaylistPcPower
+    return (Get-PlaylistPcSlowText -Speed $speed -OnBattery $power.onBattery -LidClosed $power.lidClosed)
+}
+
 $script:PlaylistTilesHtml = @'
     <section>
       <h2>Session Control</h2>
+      <div id="plPcWarn" class="msg warn" role="status" aria-live="polite" style="margin:0 0 12px;min-height:0;font-weight:600"></div>
       <div class="buttons">
         <button id="plSpace" class="primary">Space: pause / resume export</button>
         <span id="plState" class="pstate" role="status" aria-live="polite"></span>
@@ -245,6 +257,8 @@ $script:PlaylistTilesScript = @'
     const stopRunning = renderStop(s.stop);
     renderParts(s.session);
     renderRate(s.bitrate);
+    const warn = s.pcWarning ? '⚠ ' + s.pcWarning : '';
+    if ($('plPcWarn').textContent !== warn) $('plPcWarn').textContent = warn;
     const exporting = renderPlayback(s.playback);
     // While an export runs, poll faster so Space pressed on the PC keyboard shows up here too.
     return stopRunning ? 1500 : (exporting ? 3000 : 10000);
@@ -282,11 +296,13 @@ $script:PlaylistTilesScript = $script:PlaylistTilesScript.Replace('__PLAYLIST_PC
     Tiles   = @(@{ Column = 0; Order = 20; Html = $script:PlaylistTilesHtml })
     Script  = $script:PlaylistTilesScript
     Status  = {
+        $playback = Get-PlaylistTilesPlayback
         [ordered]@{
-            stop     = (Get-PlaylistTilesStop)
-            session  = (Get-PlaylistTilesParts)
-            playback = (Get-PlaylistTilesPlayback)
-            bitrate  = (Get-PlaylistTilesBitrate)
+            stop      = (Get-PlaylistTilesStop)
+            session   = (Get-PlaylistTilesParts)
+            playback  = $playback
+            bitrate   = (Get-PlaylistTilesBitrate)
+            pcWarning = (Get-PlaylistTilesPcWarning -PlaybackState $playback.state)
         }
     }
     Routes  = @{

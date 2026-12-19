@@ -9,6 +9,7 @@
   "xrHost": "auto",
   "historyOrigins": [],
   "enterExitSec": 180,
+  "cleanupExitSec": 600,
   "hotspotScreen": true,
   "hotspotScreenQuestWaitSec": 600,
   "pcWifiJoin": true,
