@@ -155,7 +155,9 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
 #       is on: Invoke-PlaylistPcHolds.ps1, through the shared windows_tools repo
 #       (github.com/dsouzaankit/windows_tools, <scripts root>\windows_tools; details in its README.md).
 #       Released at quit cleanup; once no workflow or companion holds them, sleep is back at once and the
-#       webcam 30 min later. By hand: Toggle-RgbWebcam.cmd / Toggle-PcAwake.cmd in windows_tools.
+#       webcam 30 min later. The same call keeps hotspot_hold.txt (iCloud Shortcuts folder) up to date: the
+#       iPhone's unplug automation then leaves Personal Hotspot on while a batch runs and the PC's Wi-Fi is
+#       on it (iPhone setup: windows_tools README.md). By hand: Toggle-RgbWebcam.cmd / Toggle-PcAwake.cmd in windows_tools.
 #       Webcam one-time setup: Set-RgbWebcam.ps1 -Register.
 #       Off: $env:PLAYLIST_RGB_WEBCAM = '0' / $env:PLAYLIST_PC_AWAKE = '0', or "rgbWebcamOff": false /
 #       "pcAwake": false in individual_transcode\quest\playlist-quest.json.
