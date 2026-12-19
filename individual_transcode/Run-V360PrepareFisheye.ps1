@@ -101,11 +101,7 @@ if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
 $script:FisheyeAllowEnterCancel = $ContextMenu.IsPresent -and -not $ChaseWorker.IsPresent
 # Recreate dummy M:\m1_media\3d_fullsbs_trans (DLNA path) via %AppData% junction+subst.
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
-    if ($ChaseOnly.IsPresent -or $ChaseWorker.IsPresent) {
-        [void](Ensure-DlnaSegmentRoot -Force)
-    } else {
-        [void](Ensure-DlnaSegmentRoot -Force)
-    }
+    [void](Ensure-DlnaSegmentRoot -Force)
 }
 if ((Get-Command Get-FisheyeTempRoot -ErrorAction SilentlyContinue) -and
     (Get-Command Test-DlnaPlaceholderSharePath -ErrorAction SilentlyContinue) -and

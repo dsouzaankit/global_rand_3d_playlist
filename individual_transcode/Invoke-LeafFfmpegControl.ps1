@@ -169,7 +169,6 @@ function Write-DlnaDriveConflictWarning {
     Write-Warning ("Drive {0}: is in use. Dummy DLNA is {1} for this run." -f $preferred, $actualPath)
 }
 
-
 function Resolve-DlnaSegmentRootDriveLetter {
     param([Parameter(Mandatory = $true)][string] $SubstMount)
     $preferred = $script:DlnaSegmentRootDriveLetter.TrimEnd(':').ToUpperInvariant().Substring(0, 1)
@@ -538,7 +537,6 @@ function Invoke-DlnaWorkflowQuitCleanup {
       Idempotent workflow quit: obfuscate media under DLNA root, then remove dummy M: (or fallback) subst.
       Safe to call from parent finally and from the robocopy re-invoke wrapper finally
       (success, abort, timeout).
-      Obfuscates media, then drops dummy subst.
     #>
     param(
         [switch] $KeepLogs,

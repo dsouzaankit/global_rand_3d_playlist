@@ -271,11 +271,7 @@ if ($ContextMenu.IsPresent -and [string]::IsNullOrWhiteSpace($SegmentNameSuffix)
 }
 # Recreate dummy M:\m1_media\3d_fullsbs_trans (DLNA path) via %AppData% junction+subst.
 if (Get-Command Ensure-DlnaSegmentRoot -ErrorAction SilentlyContinue) {
-    if ($SkipOrchestrator.IsPresent -or $OrchestratorPid -gt 0) {
-        [void](Ensure-DlnaSegmentRoot -Force)
-    } else {
-        [void](Ensure-DlnaSegmentRoot -Force)
-    }
+    [void](Ensure-DlnaSegmentRoot -Force)
 }
 if (Get-Command Convert-DlnaPlaceholderSharePath -ErrorAction SilentlyContinue) {
     $OutputDirectory = Convert-DlnaPlaceholderSharePath -Path $OutputDirectory
