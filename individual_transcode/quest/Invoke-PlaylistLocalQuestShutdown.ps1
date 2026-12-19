@@ -201,10 +201,7 @@ if ($companion.Count) { $parts += 'Loop Segments companion' }
 Set-ShutdownStep -Name 'Session' -Result $(if ($parts.Count) { 'stopping ' + ($parts -join ' + ') } else { 'no workflow or companion running - Quest cleanup only' })
 
 # Before anything slow: hotspot_hold.txt back to 0 for all that is stopped below (iCloud needs time).
-try {
-    & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release -HotspotOnly -AllSessions 6>&1 |
-        ForEach-Object { Write-QuestLog "Playlist stop: $_" }
-} catch {}
+Invoke-PlaylistPcHoldsRelease -LogPrefix 'Playlist stop:' -ReleaseArgs @{ HotspotOnly = $true; AllSessions = $true }
 
 # 0. Helpers this run replaces.
 foreach ($h in @(Get-PlaylistQuestHelperProcesses -Pattern '*-OpenControlPage*')) { try { Stop-Process -Id $h.ProcessId -Force } catch {} }
@@ -285,7 +282,7 @@ if (-not $targets.Count) {
 }
 
 # 3. RGB webcam / PC awake: drop the stopped workflows' holds (a companion still running keeps its own).
-Clear-PlaylistPcEndedHolds -LogPrefix 'Playlist stop:'
+Invoke-PlaylistPcHoldsRelease -LogPrefix 'Playlist stop:'
 
 # 4. Companion: its own quit does the Quest teardown (once).
 $questDoneBy = ''

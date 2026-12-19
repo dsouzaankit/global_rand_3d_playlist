@@ -295,13 +295,17 @@ function Get-PlaylistCompanionLanUrl {
 # quest\Watch-LoopSegmentsQuestLanTab.ps1 (the companion's Open on Quest).
 function Get-PlaylistCompanionQuestWatchScript { Get-PlaylistLoopSegmentsFile 'quest\Watch-LoopSegmentsQuestLanTab.ps1' }
 
-# RGB webcam / PC awake: drop the holds of workflows that have ended (a killed window never ran its own
-# quit release; ..\Invoke-PlaylistPcHolds.ps1 -Release -WorkflowPid 0) and log its lines after -LogPrefix.
-# A companion still running keeps its own holds. Never throws.
-function Clear-PlaylistPcEndedHolds {
-    param([string] $LogPrefix = 'Playlist session:')
+# PC holds (RGB webcam, PC awake, iPhone hotspot): run ..\Invoke-PlaylistPcHolds.ps1 -Release and log its
+# lines after -LogPrefix. Default: drop the holds of workflows that have ended (a killed window never ran
+# its own quit release); a companion still running keeps its own. -ReleaseArgs: other arguments of that
+# script, e.g. @{ HotspotOnly = $true; AllSessions = $true }. Never throws.
+function Invoke-PlaylistPcHoldsRelease {
+    param(
+        [string] $LogPrefix = 'Playlist session:',
+        [hashtable] $ReleaseArgs = @{ WorkflowPid = 0 }
+    )
     try {
-        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release -WorkflowPid 0 6>&1 |
+        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release @ReleaseArgs 6>&1 |
             ForEach-Object { Write-QuestLog "$LogPrefix $_" }
     } catch {}
 }

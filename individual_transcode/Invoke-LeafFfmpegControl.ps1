@@ -36,6 +36,7 @@ $script:DlnaExportSegmentKeepCountDefault = 2
 $script:DlnaSegmentRootEnsured = $false
 $script:DlnaSegmentRootEnsureMode = ''
 $script:DlnaWorkflowQuitCleanupDone = $false
+$script:PlaylistHotspotHoldReleased = $false
 # Quit hides media by renaming; startup restores. Manual Cleanup-DlnaSegmentRoot.ps1 deletes.
 # Example: hybrid\3d_op_00_Full_SBS.mkv -> hybrid\<sha256(relpath)>.tmp (+ scrambled .dlna_obf_map.json).
 $script:DlnaObfuscationMapLeaf = '.dlna_obf_map.json'
