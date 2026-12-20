@@ -13,8 +13,8 @@
     -Release -HotspotOnly at the very start of the quit (Release-PlaylistHotspotHoldOnQuit, same file): only
              the iPhone hotspot hold, so iCloud has the rest of the cleanup to bring hotspot_hold.txt to the
              phone before it is unplugged. -AllSessions: every workflow's and the companion's (End session).
-    -RefreshPhone at the very end: when nothing holds the hotspot any more, windows_tools opens Files on the
-             USB iPhone for a few seconds, hidden in the background, so iOS fetches hotspot_hold.txt.
+    -RefreshPhone at the very end: when hotspot_hold.txt changed, windows_tools opens Files on the USB iPhone
+             for a few seconds, hidden in the background, so iOS fetches it. Other changes do this by themselves.
   Never fails or stops the workflow: any problem is one line.
 
   windows_tools: $env:WINDOWS_TOOLS_REPO, else <scripts root>\windows_tools (Resolve-AllScriptsRoot.ps1),
