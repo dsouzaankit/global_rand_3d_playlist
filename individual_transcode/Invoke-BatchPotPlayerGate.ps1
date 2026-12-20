@@ -377,7 +377,8 @@ function Write-BatchPotPlayerPlaylists {
     foreach ($p in $newPaths) {
         [void]$m3uLines.Add($p)
     }
-    Set-Content -LiteralPath $m3uPath -Value ($m3uLines -join "`r`n") -Encoding utf8
+    # UTF-8 with BOM from 5.1 and 7 alike (-Encoding utf8 in 7 writes none), so players read non-ASCII names right.
+    [System.IO.File]::WriteAllText($m3uPath, (($m3uLines -join "`r`n") + "`r`n"), [System.Text.UTF8Encoding]::new($true))
 
     $dplLines = New-Object System.Collections.Generic.List[string]
     [void]$dplLines.Add('DAUMPLAYLIST')
@@ -398,7 +399,7 @@ function Write-BatchPotPlayerPlaylists {
         [void]$dplLines.Add("${n}*file*${full}")
         [void]$dplLines.Add("${n}*title*${title}")
     }
-    Set-Content -LiteralPath $dplPath -Value ($dplLines -join "`r`n") -Encoding utf8
+    [System.IO.File]::WriteAllText($dplPath, (($dplLines -join "`r`n") + "`r`n"), [System.Text.UTF8Encoding]::new($true))
 
     return @{
         M3uPath = $m3uPath

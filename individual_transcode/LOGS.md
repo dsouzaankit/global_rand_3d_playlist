@@ -46,7 +46,7 @@ Repo `Readme.txt` points here for the full catalog; use `Cleanup-TranscodeLogs.p
 | Location / pattern | Producer | Purge |
 |--------------------|----------|-------|
 | `{media}\op_logs\` | StreamTo3D GUI (flat step 1) | Manual / ignore (Readme). Not `Cleanup-TranscodeLogs`. |
-| `{media}\fisheye_context_handoff.log` | Fisheye context-menu → batch follow-up (`Resolve-FisheyePlaylistMedia.ps1`) | Manual delete (media root; not under `transcode_logs\`). |
+| `{media}\fisheye_context_handoff.log` | Fisheye / hybrid context-menu → batch follow-up (`Resolve-FisheyePlaylistMedia.ps1`) | Manual delete (media root; not under `transcode_logs\`). |
 | `{media}\3d_playlist_local\avs\*.avs` | StreamTo3D GUI / hybrid `StreamTo3D.flat_temp.*` | **`Purge-OldAvs.ps1`** (not log cleanup): standalone = full wipe; workflows pass `-KeepCount 50`. |
 
 ---

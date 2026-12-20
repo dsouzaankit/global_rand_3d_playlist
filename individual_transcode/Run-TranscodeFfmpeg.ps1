@@ -207,9 +207,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:ExitCodeTimeout = 124
 # & from prepare chase shares this runspace — never Environment.Exit there (kills prepare after round 1).
-$script:TranscodeNestedInProcess = ($MyInvocation.CommandOrigin -eq 'Internal') `
-    -or ($MyInvocation.InvocationName -eq '&') `
-    -or ($MyInvocation.InvocationName -eq '.')
+# Call depth, not $MyInvocation.CommandOrigin: that reads 'Internal' under powershell -File too, and the process then
+# ended with 0 whatever the exit code was.
+$script:TranscodeNestedInProcess = @(Get-PSCallStack).Count -gt 1
 function Exit-RunTranscodeFfmpeg {
     param([Parameter(Mandatory = $true)][int] $Code)
     if ($script:TranscodeNestedInProcess) {
@@ -266,6 +266,10 @@ if (Test-Path -LiteralPath $streamTo3DLiveScript -PathType Leaf) {
 }
 $script:TranscodeAllowEnterCancel = $AllowEnterCancel.IsPresent -or $ContextMenu.IsPresent
 $script:TranscodeEnterCancelled = $false
+# Right-click run: start paused like the batches (this process polls the keys, so it arms the pause).
+if ($ContextMenu.IsPresent -and -not $DryRun.IsPresent -and (Get-Command Enable-WorkflowStartPause -ErrorAction SilentlyContinue)) {
+    [void](Enable-WorkflowStartPause -Label 'Clip')
+}
 if ($ContextMenu.IsPresent -and [string]::IsNullOrWhiteSpace($SegmentNameSuffix)) {
     $SegmentNameSuffix = if (Get-Command Get-DlnaSegmentNameSuffix -ErrorAction SilentlyContinue) {
         Get-DlnaSegmentNameSuffix -Kind flat
@@ -931,6 +935,7 @@ function Find-OrchestratorPlaylistBundle {
 }
 
 function Get-HostPowerShellExeForOrchestrator {
+    if (Get-Command Get-PreferredPowerShellExe -ErrorAction SilentlyContinue) { return (Get-PreferredPowerShellExe) }
     if ($PSVersionTable.PSEdition -eq 'Core') {
         return (Get-Command pwsh -ErrorAction Stop).Source
     }
@@ -1783,7 +1788,7 @@ try {
     try { $ffProc.WaitForExit() } catch { }
     if ($exitCode -eq $script:ExitCodeTimeout) {
         # timeout already assigned
-    } elseif ($parentLost) {
+    } elseif ($parentLost -or $script:TranscodeEnterCancelled) {
         $exitCode = 130
     } else {
         $robustEc = Get-RobustProcessExitCode -Process $ffProc
@@ -1918,6 +1923,7 @@ if ($null -ne $orchestratorFollowUp) {
     Write-Host ''
     Write-Host 'Starting orchestrator (mutex released)...'
     $contextMenuHandedOffQuit = $true
+    $env:PLAYLIST_START_PAUSED = '0'  # the run already started; no second start pause
     try {
         $sh = Get-HostPowerShellExeForOrchestrator
         $argList = @(

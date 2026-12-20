@@ -1314,7 +1314,7 @@ function Start-FisheyePass2ChaseWorker {
     if ([string]::IsNullOrWhiteSpace($ParentStartTimeUtc)) {
         $ParentStartTimeUtc = Get-SafeProcessStartTimeUtc -ProcessId $ParentLauncherPid
     }
-    $shell = (Get-Command powershell -ErrorAction Stop).Source
+    $shell = Get-PreferredPowerShellExe
     $logs = Get-FisheyeChaseLogPaths -MezzanineFullPath $MezzanineFullPath -AvsFullPath $AvsFullPath
     $argList = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PrepareScriptPath,
@@ -1433,6 +1433,10 @@ $fisheyeBatchFollowUpMedia = ''
 $fisheyeBatchFollowUpStarted = $false
 $shouldPause = (-not $NoPause) -and $ContextMenu -and -not $ChaseOnly -and -not $DryRun
 $isChaseWorker = $ChaseOnly -and $ChaseWorker
+# Right-click run: start paused like the batches. Armed here, not in the hidden pass-2 worker: this window polls the keys.
+if ($ContextMenu -and -not $ChaseOnly -and -not $DryRun -and (Get-Command Enable-WorkflowStartPause -ErrorAction SilentlyContinue)) {
+    [void](Enable-WorkflowStartPause -Label 'Clip')
+}
 
 if ($ChaseOnly) {
     $chaseTranscriptActive = $false
@@ -1636,7 +1640,7 @@ try {
         '-ClearOutputOnly'
     )
     Write-Host "Clearing prior mezzanine output (same path overwrite): $fragFile"
-    & powershell.exe @clearArgs
+    & (Get-PreferredPowerShellExe) @clearArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Could not clear existing mezzanine output (exit $LASTEXITCODE): $fragFile"
     }
@@ -1674,7 +1678,7 @@ try {
     $pass1LogErr = Join-Path (Join-Path $fisheyeOutputRootFull 'logs') `
         ([System.IO.Path]::GetFileNameWithoutExtension($fragFile) + '_v360.stderr.log')
     Write-Host "Pass-1 hidden ffmpeg log: $pass1LogErr"
-    $v360Proc = Start-Process -FilePath (Get-Command powershell -ErrorAction Stop).Source `
+    $v360Proc = Start-Process -FilePath (Get-PreferredPowerShellExe) `
         -ArgumentList (Format-ProcessArgumentLine $v360Args) -PassThru `
         -WorkingDirectory ([System.IO.Path]::GetDirectoryName($fisheyeV360Full)) `
         -WindowStyle Hidden
@@ -1767,10 +1771,11 @@ try {
 catch {
     $exitCode = Resolve-FisheyeExitCodeFromError -ErrorRecord $_
     Write-Host ''
+    # -ErrorAction Continue: under 'Stop', Write-Error ends the script here and the exit code is 1, not 124 / 130.
     if ($exitCode -eq $script:ExitCodeWorkflowTimeout) {
-        Write-Error "Fisheye workflow timed out ($($script:FisheyeWorkflowTimeoutSec)s): $_"
+        Write-Error "Fisheye workflow timed out ($($script:FisheyeWorkflowTimeoutSec)s): $_" -ErrorAction Continue
     } else {
-        Write-Error $_
+        Write-Error $_ -ErrorAction Continue
     }
 }
 finally {
@@ -1801,7 +1806,8 @@ finally {
                 [void](Stop-DlnaStoreFfmpegProcesses)
             }
             Start-Sleep -Milliseconds 400
-            if (-not [string]::IsNullOrWhiteSpace($fisheyeBatchFollowUpMedia) `
+            # -ContextMenu -OrchestratorPid (Run-HybridContextMenu.ps1): the caller owns follow-up and DLNA quit.
+            if ($OrchestratorPid -le 0 -and -not [string]::IsNullOrWhiteSpace($fisheyeBatchFollowUpMedia) `
                 -and (Get-Command Start-FisheyeBatchQueueFollowUp -ErrorAction SilentlyContinue)) {
                 $script:FisheyeBatchFollowUpProcessStarted = $false
                 $null = Start-FisheyeBatchQueueFollowUp -CompletedMediaFullPath $fisheyeBatchFollowUpMedia -ScriptDir $thisScriptDir
@@ -1810,7 +1816,7 @@ finally {
                     Write-Host 'Queue follow-up batch started; that process will obfuscate DLNA on its quit.'
                 }
             }
-            if (-not $fisheyeBatchFollowUpStarted) {
+            if ($OrchestratorPid -le 0 -and -not $fisheyeBatchFollowUpStarted) {
                 Write-Host 'Context-menu quit: obfuscating AppData store...'
                 [void](Invoke-ContextMenuDlnaQuitCleanup -ExitCode $exitCode)
             }

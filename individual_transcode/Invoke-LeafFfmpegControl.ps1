@@ -1747,6 +1747,15 @@ function Test-FfmpegCommandLineIsLeafDlnaExport {
     return $false
 }
 
+# PowerShell 7 when installed, else Windows PowerShell 5.1.
+function Get-PreferredPowerShellExe {
+    $cmd = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { return $cmd.Source }
+    $exe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+    return (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+}
+
 function Initialize-LeafFfmpegNtSuspendApi {
     if ($script:LeafFfmpegNtApiInitialized) { return }
     if ('LeafFfmpegNtSuspend' -as [type]) {

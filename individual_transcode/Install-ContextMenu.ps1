@@ -5,6 +5,7 @@
 
 .NOTES
   Run once per user. No admin required (uses HKCU:\Software\Classes).
+  Uses PowerShell 7 (pwsh.exe) when installed, else powershell.exe.
   To remove these entries, run Uninstall-ContextMenu.ps1 from the same folder.
 
   The registry command embeds the full path to Run-TranscodeFfmpeg.ps1 under $PSScriptRoot (the folder from which you
@@ -64,9 +65,10 @@ $fisheyeSegmentDir = if (Get-Command Get-DlnaSegmentOutputDirectory -ErrorAction
 } else {
     Join-Path $dlnaSegmentRoot 'fisheye'
 }
-$cmdPlain = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -LiteralPath `"%L`" -ContextMenu -SegmentNameSuffix Full_SBS -OutputDirectory `"$flatSegmentDir`""
-$cmdV360Prepare = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$v360Prepare`" -LiteralPath `"%L`" -ContextMenu -SegmentNameSuffix LR_180_FISHEYE -SegmentOutputDirectory `"$fisheyeSegmentDir`""
-$cmdV360FragAvs = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -LiteralPath `"%L`" -ContextMenu -SkipOrchestrator -SegmentNameSuffix LR_180_FISHEYE -OutputDirectory `"$fisheyeSegmentDir`""
+$shellExe = if (Get-Command Get-PreferredPowerShellExe -ErrorAction SilentlyContinue) { Get-PreferredPowerShellExe } else { 'powershell.exe' }
+$cmdPlain = "`"$shellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -LiteralPath `"%L`" -ContextMenu -SegmentNameSuffix Full_SBS -OutputDirectory `"$flatSegmentDir`""
+$cmdV360Prepare = "`"$shellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$v360Prepare`" -LiteralPath `"%L`" -ContextMenu -SegmentNameSuffix LR_180_FISHEYE -SegmentOutputDirectory `"$fisheyeSegmentDir`""
+$cmdV360FragAvs = "`"$shellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -LiteralPath `"%L`" -ContextMenu -SkipOrchestrator -SegmentNameSuffix LR_180_FISHEYE -OutputDirectory `"$fisheyeSegmentDir`""
 
 # Match Run-V360PrepareFisheye.ps1 + generate_media_listings_lcl.py + Run-TranscodeFfmpeg.ps1 linked-source types.
 $sourceMediaExtensions = @(

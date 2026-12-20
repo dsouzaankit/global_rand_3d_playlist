@@ -157,7 +157,7 @@ function Start-BatchHiddenPowerShellFile {
         [string] $ShellExe = ''
     )
     if ([string]::IsNullOrWhiteSpace($ShellExe)) {
-        $ShellExe = (Get-Command powershell -ErrorAction Stop).Source
+        $ShellExe = (Get-Command pwsh, powershell -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     }
     $hiddenArgs = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden') + $Arguments
     return Start-Process -FilePath $ShellExe `
@@ -747,7 +747,7 @@ try {
             $mutexAcquired = $true
             break
         }
-        $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        $others = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue |
             Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'run_batch_fisheye_rand|Run-V360PrepareFisheye' })
         $otherNote = if ($others.Count -gt 0) {
             " (other batch/prepare pid(s): $(($others | ForEach-Object { $_.ProcessId }) -join ', '))"

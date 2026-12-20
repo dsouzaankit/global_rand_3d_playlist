@@ -369,12 +369,20 @@ function Get-PlaylistQuestSessions {
 }
 
 function Register-PlaylistQuestSession {
-    param([int] $WorkflowPid, [string] $WorkflowName, [string] $DeadlineUtc = '')
-    $keep = @(Get-PlaylistQuestSessions | Where-Object { [int]$_.pid -ne $WorkflowPid })
+    # -KeepRegisteredUtc: same run going on (the XR page takes segments older than registeredUtc for leftovers).
+    param([int] $WorkflowPid, [string] $WorkflowName, [string] $DeadlineUtc = '', [switch] $KeepRegisteredUtc)
+    $live = @(Get-PlaylistQuestSessions)
+    $keep = @($live | Where-Object { [int]$_.pid -ne $WorkflowPid })
+    $registered = [DateTime]::UtcNow.ToString('o')
+    $mine = @($live | Where-Object { [int]$_.pid -eq $WorkflowPid }) | Select-Object -First 1
+    if ($KeepRegisteredUtc -and $mine) {
+        # ConvertFrom-Json turns ISO strings into DateTime.
+        $registered = if ($mine.registeredUtc -is [DateTime]) { $mine.registeredUtc.ToUniversalTime().ToString('o') } else { [string]$mine.registeredUtc }
+    }
     # shutdownScript: the control page's End session runs this workflow's copy (media folders keep
     # their own synced 3d_playlist_local).
     $entry = [pscustomobject]@{ pid = $WorkflowPid; name = $WorkflowName; started = (Get-QuestProcessStartStamp -ProcessId $WorkflowPid)
-        registeredUtc = [DateTime]::UtcNow.ToString('o'); deadlineUtc = $DeadlineUtc; shutdownScript = (Join-Path $PSScriptRoot 'Invoke-PlaylistLocalQuestShutdown.ps1') }
+        registeredUtc = $registered; deadlineUtc = $DeadlineUtc; shutdownScript = (Join-Path $PSScriptRoot 'Invoke-PlaylistLocalQuestShutdown.ps1') }
     try { @{ sessions = @($keep + $entry) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $script:PlaylistSessionPath -Encoding utf8 } catch {}
 }
 

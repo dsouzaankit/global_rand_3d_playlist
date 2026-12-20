@@ -6,6 +6,8 @@ Run sequence:
 #                P:\all_scripts in the commands below is the default location.
 # Canonical:     <root>\global_rand_3d_playlist  (run here; no F:\all_scripts hub)
 # Transcode:     robocopy from <root>\3d_playlist_local\individual_transcode on batch start
+# PowerShell:    pwsh 7 when installed, else Windows PowerShell 5.1. Started from a 5.1 window, the run_batch_*_rand.ps1
+#                launchers continue in pwsh in the same window; all child scripts use pwsh too.
 # Other deps:    <root>\py_venv1, <root>\setup_venv.bat, <root>\AutoHotkey
 #                Skybox PC client: no longer used (not started, mapped or quit by any workflow).
 # selective_stdize / faststart: not run from this tree. Media-folder 3d_playlist_local batches

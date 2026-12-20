@@ -52,6 +52,8 @@ param(
     [string] $WorkflowName = '',
     # Workflow deadline (ISO 'o' UTC, empty = none): stored with the session for the XR page's countdown.
     [string] $DeadlineUtc = '',
+    # Session already open for this PID: store the new -DeadlineUtc and exit.
+    [switch] $UpdateDeadline,
     # Internal: wait until no registered workflow runs any more, then run the Quest cleanup (tabs,
     # history, sensor on, Wi-Fi off per wifiOffOnExit). The End session button stops this
     # helper and does that itself.
@@ -71,6 +73,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'PlaylistLocalQuestCommon.ps1')
+
+if ($UpdateDeadline) {
+    Register-PlaylistQuestSession -WorkflowPid $WorkflowPid -WorkflowName $WorkflowName -DeadlineUtc $DeadlineUtc -KeepRegisteredUtc
+    Write-QuestLog "Playlist session: $WorkflowName batch continues in the same window (PID $WorkflowPid) - session kept, deadline updated."
+    exit 0
+}
 
 if ($CleanupWhenGone) {
     # One helper for all workflows: done when none of them runs any more.

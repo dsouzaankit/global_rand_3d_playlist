@@ -237,6 +237,10 @@ try {
         -RedirectStandardOutput $stdOutPath -RedirectStandardError $stdErrPath
     Write-Host "As-is ffmpeg pid=$($proc.Id) stderr=$stdErrPath"
     Write-Host 'Console: Space=pause/resume leaf DLNA export; Enter=cancel (when parent allows).'
+    # -AllowEnterCancel = own visible window (right-click Hybrid): start paused like the batches.
+    if ($AllowEnterCancel -and (Get-Command Enable-WorkflowStartPause -ErrorAction SilentlyContinue)) {
+        [void](Enable-WorkflowStartPause -Label 'Clip')
+    }
     if (-not [string]::IsNullOrWhiteSpace($BatchStdOutLog)) {
         try {
             Add-Content -LiteralPath $BatchStdOutLog -Value ("As-is ffmpeg pid={0} stderr={1}" -f $proc.Id, $stdErrPath) -Encoding utf8

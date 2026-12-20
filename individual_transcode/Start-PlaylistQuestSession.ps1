@@ -52,6 +52,21 @@ function Get-PlaylistHookSetting {
     return $null
 }
 
+# Run-HybridContextMenu.ps1 runs the follow-up batch in its own window (same PID) and sets this once:
+# the session is already open, so only its deadline (XR page countdown) changes.
+$continueSession = $env:PLAYLIST_QUEST_SESSION_CONTINUE -eq '1' -and [string]$env:PLAYLIST_QUEST_SESSION_PID -eq [string]$WorkflowPid
+Remove-Item Env:PLAYLIST_QUEST_SESSION_CONTINUE -ErrorAction SilentlyContinue
+if ($continueSession) {
+    Write-Host 'Quest session: already open - continuing with it.'
+    try {
+        $argLine = '-NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File "{0}" -WorkflowPid {1} -WorkflowName "{2}" -UpdateDeadline' -f `
+            (Join-Path $PSScriptRoot 'quest\Start-PlaylistLocalQuestSession.ps1'), $WorkflowPid, ($WorkflowName -replace '"', '')
+        if ($DeadlineUtc -match '^[0-9T:.+\-Z]+$') { $argLine += ' -DeadlineUtc "{0}"' -f $DeadlineUtc }
+        Start-Process -FilePath (Get-Command pwsh.exe -ErrorAction Stop).Source -ArgumentList $argLine -WindowStyle Hidden | Out-Null
+    } catch { Write-Host "Quest session: countdown not updated ($($_.Exception.Message))." }
+    return
+}
+
 # RGB webcam off (Windows Hello IR face unlock in low light) and no sleep on lid close / idle while the
 # workflow runs, before and independent of the Quest session below. Never fails the workflow;
 # Invoke-DlnaWorkflowQuitCleanup releases both (PLAYLIST_PC_HOLDS_PID, this process only).
