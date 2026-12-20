@@ -313,6 +313,16 @@ function Invoke-PlaylistPcHoldsRelease {
     } catch {}
 }
 
+# After a release: Files opened on the phone (hidden, in the background) when nothing holds the hotspot any
+# more, for a workflow or companion that was killed before its own quit did it. Never throws.
+function Update-PlaylistPhoneHotspotHold {
+    param([string] $LogPrefix = 'Playlist session:')
+    try {
+        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -RefreshPhone 6>&1 |
+            ForEach-Object { Write-QuestLog "$LogPrefix $_" }
+    } catch {}
+}
+
 # Stop a pending phone LAN page open for -WorkflowPids (Start-PlaylistLocalQuestSession.ps1
 # -CompanionLanPage and the Watch-LoopSegmentsQuestLanTab.ps1 -Once it started with -ParentPid
 # <workflow>), so it cannot open the page after a quit cleanup has closed it and deleted its history.

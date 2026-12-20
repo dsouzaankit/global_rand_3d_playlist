@@ -35,7 +35,8 @@
        Wi-Fi off once more unless the history delete was handed to the after-quit helper or the
        cleanup's log already says it switched Wi-Fi off;
     This run and every helper it starts run at AboveNormal priority (a fisheye run can starve them).
-    6. leftovers: companion REST log sinks whose companion is gone.
+    6. leftovers: companion REST log sinks whose companion is gone;
+    7. the phone: Files opened for a few seconds so iOS fetches hotspot_hold.txt, unless a quit above did it.
 
   So the Quest history is deleted exactly once: by the companion's quit, by step 5, or by the
   after-quit helper when the headset was not worn.
@@ -392,6 +393,9 @@ if (-not @(Get-PlaylistQuestCompanionProcesses).Count) {
     foreach ($o in $orph) { try { Stop-Process -Id $o.ProcessId -Force } catch {} }
     if ($orph.Count) { Set-ShutdownStep -Name 'Leftovers' -Result ("stopped {0} orphaned companion REST sink(s) (pid {1})" -f $orph.Count, (@($orph | ForEach-Object { $_.ProcessId }) -join ', ')) }
 }
+
+# 7. The phone's copy of hotspot_hold.txt (a killed workflow or companion did not refresh it).
+Update-PlaylistPhoneHotspotHold -LogPrefix 'Playlist stop:'
 
 $script:Status.state = 'done'
 $script:Status.doneAt = (Get-Date -Format 'HH:mm:ss')

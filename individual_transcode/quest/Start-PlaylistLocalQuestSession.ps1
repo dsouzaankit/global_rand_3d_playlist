@@ -90,6 +90,7 @@ if ($CleanupWhenGone) {
     # RGB webcam / PC awake: drop the ended workflows' holds. Before the companion check: a running
     # companion keeps its own.
     Invoke-PlaylistPcHoldsRelease -LogPrefix 'Playlist session:'
+    Update-PlaylistPhoneHotspotHold -LogPrefix 'Playlist session:'
     # A running companion does the same Quest cleanup at its own quit (and still uses the headset).
     if (@(Get-PlaylistQuestCompanionProcesses).Count) {
         Write-QuestLog 'Playlist session: workflow gone - Quest cleanup left to the running companion.'

@@ -550,6 +550,13 @@ function Release-PlaylistPcHoldsOnQuit {
     try { & (Join-Path $PSScriptRoot 'Invoke-PlaylistPcHolds.ps1') -Release -WorkflowPid $PID } catch { Write-Host "PC holds: release skipped ($($_.Exception.Message))." }
 }
 
+# Last quit step: Files opened on the phone for a few seconds, so iOS fetches the ended hotspot hold. Hidden
+# in the background; only in a workflow that released its hold above. Never throws.
+function Update-PlaylistPhoneHotspotHoldOnQuit {
+    if (-not $script:PlaylistHotspotHoldReleased) { return }
+    try { & (Join-Path $PSScriptRoot 'Invoke-PlaylistPcHolds.ps1') -RefreshPhone } catch { Write-Host "iPhone hotspot: refresh skipped ($($_.Exception.Message))." }
+}
+
 function Invoke-DlnaWorkflowQuitCleanup {
     <#
     .SYNOPSIS
@@ -592,6 +599,7 @@ function Invoke-DlnaWorkflowQuitCleanup {
     } catch {
         Write-Warning ("DLNA root subst cleanup on quit failed: {0}" -f $_.Exception.Message)
     }
+    if (-not $DryRun.IsPresent) { Update-PlaylistPhoneHotspotHoldOnQuit }
     return @{ Done = $true; Skipped = $false; Obfuscate = $obf; Subst = $subst }
 }
 

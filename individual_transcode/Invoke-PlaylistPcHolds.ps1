@@ -13,6 +13,8 @@
     -Release -HotspotOnly at the very start of the quit (Release-PlaylistHotspotHoldOnQuit, same file): only
              the iPhone hotspot hold, so iCloud has the rest of the cleanup to bring hotspot_hold.txt to the
              phone before it is unplugged. -AllSessions: every workflow's and the companion's (End session).
+    -RefreshPhone at the very end: when nothing holds the hotspot any more, windows_tools opens Files on the
+             USB iPhone for a few seconds, hidden in the background, so iOS fetches hotspot_hold.txt.
   Never fails or stops the workflow: any problem is one line.
 
   windows_tools: $env:WINDOWS_TOOLS_REPO, else <scripts root>\windows_tools (Resolve-AllScriptsRoot.ps1),
@@ -26,6 +28,7 @@ param(
     [Parameter(ParameterSetName = 'Release', Mandatory)][switch] $Release,
     [Parameter(ParameterSetName = 'Release')][switch] $HotspotOnly,
     [Parameter(ParameterSetName = 'Release')][switch] $AllSessions,
+    [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch] $RefreshPhone,
     [int] $WorkflowPid = $PID,
     [string] $WorkflowName = ''
 )
@@ -47,9 +50,14 @@ try {
         return
     }
 
-    if ($HotspotOnly) {
+    if ($HotspotOnly -or $RefreshPhone) {
         $hotspot = Join-Path (Split-Path -Parent $tool) 'Set-HotspotHold.ps1'
         if (-not (Test-Path -LiteralPath $hotspot -PathType Leaf)) { return }
+        if ($RefreshPhone) {
+            $r = & $hotspot -RefreshPhone -Background -PassThru -Quiet | Select-Object -Last 1
+            if ($r) { Write-Host "iPhone hotspot: $($r.Message)" }
+            return
+        }
         $which = if ($AllSessions) { @{ AllSessions = $true } } else { @{ HolderPid = $WorkflowPid } }
         $r = & $hotspot -Release @which -PassThru -Quiet | Select-Object -Last 1
         if ($r) { Write-Host "iPhone hotspot: $($r.Message)" }
