@@ -52,6 +52,14 @@ function Get-PlaylistHookSetting {
     return $null
 }
 
+# PowerShell 7 (the Quest scripts need it), or $null.
+function Get-PlaylistPwshExe {
+    $exe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
+    if (-not $exe) { $exe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe' }
+    if (Test-Path -LiteralPath $exe) { return $exe }
+    return $null
+}
+
 # Run-HybridContextMenu.ps1 runs the follow-up batch in its own window (same PID) and sets this once:
 # the session is already open, so only its deadline (XR page countdown) changes.
 $continueSession = $env:PLAYLIST_QUEST_SESSION_CONTINUE -eq '1' -and [string]$env:PLAYLIST_QUEST_SESSION_PID -eq [string]$WorkflowPid
@@ -62,7 +70,9 @@ if ($continueSession) {
         $argLine = '-NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File "{0}" -WorkflowPid {1} -WorkflowName "{2}" -UpdateDeadline' -f `
             (Join-Path $PSScriptRoot 'quest\Start-PlaylistLocalQuestSession.ps1'), $WorkflowPid, ($WorkflowName -replace '"', '')
         if ($DeadlineUtc -match '^[0-9T:.+\-Z]+$') { $argLine += ' -DeadlineUtc "{0}"' -f $DeadlineUtc }
-        Start-Process -FilePath (Get-Command pwsh.exe -ErrorAction Stop).Source -ArgumentList $argLine -WindowStyle Hidden | Out-Null
+        $pwsh = Get-PlaylistPwshExe
+        if (-not $pwsh) { throw 'PowerShell 7 (pwsh.exe) not found' }
+        Start-Process -FilePath $pwsh -ArgumentList $argLine -WindowStyle Hidden | Out-Null
     } catch { Write-Host "Quest session: countdown not updated ($($_.Exception.Message))." }
     return
 }
@@ -97,9 +107,8 @@ try {
         return
     }
     $env:QUEST_TOOLS_REPO = [System.IO.Path]::GetFullPath($questTools)
-    $pwsh = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
-    if (-not $pwsh) { $pwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe' }
-    if (-not (Test-Path -LiteralPath $pwsh)) {
+    $pwsh = Get-PlaylistPwshExe
+    if (-not $pwsh) {
         Write-Host 'Quest session: PowerShell 7 (pwsh.exe) not found - skipped.'
         return
     }

@@ -53,13 +53,10 @@ try {
     if ($HotspotOnly -or $RefreshPhone) {
         $hotspot = Join-Path (Split-Path -Parent $tool) 'Set-HotspotHold.ps1'
         if (-not (Test-Path -LiteralPath $hotspot -PathType Leaf)) { return }
-        if ($RefreshPhone) {
-            $r = & $hotspot -RefreshPhone -Background -PassThru -Quiet | Select-Object -Last 1
-            if ($r) { Write-Host "iPhone hotspot: $($r.Message)" }
-            return
-        }
-        $which = if ($AllSessions) { @{ AllSessions = $true } } else { @{ HolderPid = $WorkflowPid } }
-        $r = & $hotspot -Release @which -PassThru -Quiet | Select-Object -Last 1
+        $hsArgs = if ($RefreshPhone) { @{ RefreshPhone = $true; Background = $true } }
+        elseif ($AllSessions) { @{ Release = $true; AllSessions = $true } }
+        else { @{ Release = $true; HolderPid = $WorkflowPid } }
+        $r = & $hotspot @hsArgs -PassThru -Quiet | Select-Object -Last 1
         if ($r) { Write-Host "iPhone hotspot: $($r.Message)" }
         return
     }

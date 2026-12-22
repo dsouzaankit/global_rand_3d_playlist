@@ -165,9 +165,9 @@ function Get-PlaylistProcessStartTicks {
 # that have ended are removed here.
 function Set-PlaylistQuitMarker {
     try {
-        $mine = Join-Path $env:TEMP ('{0}{1}.txt' -f $script:PlaylistQuitMarkerPrefix, $PID)
         if ($script:PlaylistQuitMarked) { return }
         $script:PlaylistQuitMarked = $true
+        $mine = Join-Path $env:TEMP ('{0}{1}.txt' -f $script:PlaylistQuitMarkerPrefix, $PID)
         [System.IO.File]::WriteAllText($mine, [string](Get-PlaylistProcessStartTicks -ProcessId $PID))
         $live = @(Get-PlaylistQuitMarkerPids)
         foreach ($f in @(Get-ChildItem -LiteralPath $env:TEMP -Filter ($script:PlaylistQuitMarkerPrefix + '*.txt') -File -ErrorAction SilentlyContinue)) {

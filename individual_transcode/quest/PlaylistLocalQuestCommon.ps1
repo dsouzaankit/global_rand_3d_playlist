@@ -307,8 +307,14 @@ function Invoke-PlaylistPcHoldsRelease {
         [string] $LogPrefix = 'Playlist session:',
         [hashtable] $ReleaseArgs = @{ WorkflowPid = 0 }
     )
+    Invoke-PlaylistPcHoldsLogged -LogPrefix $LogPrefix -HookArgs (@{ Release = $true } + $ReleaseArgs)
+}
+
+# Runs ..\Invoke-PlaylistPcHolds.ps1 @HookArgs and logs each line after -LogPrefix. Never throws.
+function Invoke-PlaylistPcHoldsLogged {
+    param([string] $LogPrefix, [hashtable] $HookArgs)
     try {
-        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -Release @ReleaseArgs 6>&1 |
+        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') @HookArgs 6>&1 |
             ForEach-Object { Write-QuestLog "$LogPrefix $_" }
     } catch {}
 }
@@ -317,10 +323,7 @@ function Invoke-PlaylistPcHoldsRelease {
 # more, for a workflow or companion that was killed before its own quit did it. Never throws.
 function Update-PlaylistPhoneHotspotHold {
     param([string] $LogPrefix = 'Playlist session:')
-    try {
-        & (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-PlaylistPcHolds.ps1') -RefreshPhone 6>&1 |
-            ForEach-Object { Write-QuestLog "$LogPrefix $_" }
-    } catch {}
+    Invoke-PlaylistPcHoldsLogged -LogPrefix $LogPrefix -HookArgs @{ RefreshPhone = $true }
 }
 
 # Stop a pending phone LAN page open for -WorkflowPids (Start-PlaylistLocalQuestSession.ps1

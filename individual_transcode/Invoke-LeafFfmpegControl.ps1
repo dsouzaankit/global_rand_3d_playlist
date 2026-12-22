@@ -524,10 +524,16 @@ function Close-PlaylistQuestXrBeforeQuit {
 }
 
 # Tells End session this workflow is in its quit cleanup, so it waits longer before killing it
-# (PlaylistPcPace.ps1; loaded only here, at quit). Never throws.
+# (PlaylistPcPace.ps1; loaded here at quit unless the script already has it). Never throws.
 function Set-PlaylistQuitMarkerSafe {
-    $pace = Join-Path $PSScriptRoot 'PlaylistPcPace.ps1'
-    try { if (Test-Path -LiteralPath $pace -PathType Leaf) { . $pace; Set-PlaylistQuitMarker } } catch {}
+    try {
+        if (-not (Get-Command Set-PlaylistQuitMarker -ErrorAction SilentlyContinue)) {
+            $pace = Join-Path $PSScriptRoot 'PlaylistPcPace.ps1'
+            if (-not (Test-Path -LiteralPath $pace -PathType Leaf)) { return }
+            . $pace
+        }
+        Set-PlaylistQuitMarker
+    } catch {}
 }
 
 # iPhone hotspot hold: released first, as soon as the workflow starts to end (its catch / finally), so
