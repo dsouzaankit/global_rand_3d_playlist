@@ -277,6 +277,29 @@ function Test-PlaylistPhoneLanPage {
     } catch { return $false } finally { $client.Dispose() }
 }
 
+# The phone does not answer this PC at -Url: is that likely the EDNA network fault (the PC loses the phone
+# too), which the phone Wi-Fi reset clears? Only while the companion runs (the phone is in use for it), the
+# phone's address is on one of this PC's networks (else it is an old address) and not the iPhone hotspot,
+# and the phone does not refuse the connection (reached: Loop Segments is just not running).
+function Test-PlaylistPhoneNetworkFault {
+    param([string] $Url)
+    $u = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$u)) { return $false }
+    if ($u.Host -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or $u.Host -like '172.20.10.*') { return $false }
+    if (-not @(Get-PlaylistQuestCompanionProcesses).Count) { return $false }
+    $lib = Get-PlaylistLoopSegmentsWifiLib
+    if (-not $lib) { return $false }
+    . $lib
+    if (-not (Get-LoopSegmentsPcIpv4OnSubnet -HostIp $u.Host)) { return $false }
+    $tcp = [System.Net.Sockets.TcpClient]::new()
+    try { [void]$tcp.ConnectAsync($u.Host, $u.Port).Wait(4000) }
+    catch {
+        $e = $_.Exception.GetBaseException()
+        if ($e -is [System.Net.Sockets.SocketException] -and $e.SocketErrorCode -eq [System.Net.Sockets.SocketError]::ConnectionRefused) { return $false }
+    } finally { $tcp.Dispose() }
+    return $true
+}
+
 # The phone LAN page the companion uses: http://<phoneLanHost>:<lanPort>/ from its
 # pcloud_web_companion\lan_config.json (the phone's current address), else from
 # loop-segments-windows.json; '' when neither has an address.

@@ -23,7 +23,8 @@
     3b. the Loop Segments phone LAN page (pcloud_web_companion\lan_config.json, else phoneLanHost),
        whatever drive the workflow runs from: once the control page open has finished, if the phone
        answers (checked for up to companionLanPageProbeSec), opened like the companion's Open on
-       Quest (Watch-LoopSegmentsQuestLanTab.ps1 -Once); companionLanPage=false turns it off;
+       Quest (Watch-LoopSegmentsQuestLanTab.ps1 -Once -ResetPhoneWifi: a failed open resets the phone's
+       Wi-Fi and tries once more); companionLanPage=false turns it off;
     4. the XR player page, unless player / $env:PLAYLIST_QUEST_PLAYER = none
        (Get-PlaylistQuestPlayer): Start-PlaylistLocalQuestXr.ps1 (this folder) serves it (..\xr, the
        DLNA segments with fisheye / VR180 / flat projection and chroma key over passthrough) from this
@@ -208,6 +209,10 @@ if ($CompanionLanPage) {
             & $setStatus 'cancelled'; exit 0
         }
         if ((Get-Date) -ge $until) {
+            if (Test-PlaylistPhoneNetworkFault -Url $LanUrl) {
+                Write-QuestLog "Playlist session: phone LAN page - $LanUrl gives this PC no answer within $probeSec s, on the same network and with the companion running - trying it on the headset anyway (resets the phone's Wi-Fi if that fails too)."
+                break
+            }
             Write-QuestLog "Playlist session: phone LAN page - $LanUrl not answering within $probeSec s (Loop Segments not running / off this network) - not opened."
             & $setStatus 'failed'; exit 0
         }
@@ -219,11 +224,15 @@ if ($CompanionLanPage) {
     # Watch-LoopSegmentsQuestLanTab.ps1 -Once = the companion's Open on Quest: the control page tab
     # first, then the phone page signed in, in front; flag fix and Keep Alive +60 min as there. No
     # -HotspotScreenFirst: turning the hotspot on is left to the session's own hotspot step (off by default).
-    $p = Start-QuestHiddenProcess -Pwsh (Get-QuestPwshExe) -Script $watch -Arguments @('-Url', $LanUrl, '-Once',
+    # -ResetPhoneWifi: as the button, when the open fails and the Quest gets no answer from the phone, the
+    # phone switches its Wi-Fi off and on and the page is opened once more (questPhoneWifiReset=false: off).
+    $p = Start-QuestHiddenProcess -Pwsh (Get-QuestPwshExe) -Script $watch -Arguments @('-Url', $LanUrl, '-Once', '-ResetPhoneWifi',
         '-WaitMinutes', "$wait", '-StatusFile', $lanStatus, '-ParentPid', "$WorkflowPid")
     $gone = $false
     while (-not $p.WaitForExit(3000)) {
-        if (-not (Get-Process -Id $WorkflowPid -ErrorAction SilentlyContinue)) { $gone = $true; try { $p.Kill($true) } catch {}; break }
+        # Kill(), not the process tree: a reset's Bluetooth off / on runs in a child, which has to finish
+        # (else this PC's Bluetooth stays off).
+        if (-not (Get-Process -Id $WorkflowPid -ErrorAction SilentlyContinue)) { $gone = $true; try { $p.Kill() } catch {}; break }
     }
     $code = if ($p.HasExited) { $p.ExitCode } else { -1 }
     $word = if ($gone) { 'cancelled' } else { @{ 0 = 'opened'; 1 = 'unreachable' }[$code] }
