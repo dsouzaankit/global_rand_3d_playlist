@@ -36,7 +36,7 @@
   Also, only when this PC is on an iPhone Personal Hotspot (172.20.10.x) or an iPhone is on USB, and
   the PC's Wi-Fi is not on a whitelisted AP (quest_tools' wifiWhitelist: 5pmY, 3pKe): the "Hotspot Screen On" shortcut
   (ios_3d_loop_segments usb\Open-IphoneHotspotScreen.ps1, over USB; Hotspot on, then its screen), so
-  the Quest can find the hotspot; once the Quest shows on adb over it (or this PC's Wi-Fi joins it), the phone goes to the Home Screen (hotspotScreen=false: off).
+  the Quest can find the hotspot; once the Quest shows on adb over it (or this PC's Wi-Fi joins it), the phone goes to the Home Screen (only with hotspotScreen=true; default off).
 
   Nothing opens on the PC; the workflow window prints a sign-in link to the page instead.
 
@@ -218,7 +218,7 @@ if ($CompanionLanPage) {
     Write-QuestLog "Playlist session: phone LAN page - opening $LanUrl on the headset (waits up to $wait min)."
     # Watch-LoopSegmentsQuestLanTab.ps1 -Once = the companion's Open on Quest: the control page tab
     # first, then the phone page signed in, in front; flag fix and Keep Alive +60 min as there. No
-    # -HotspotScreenFirst: the session's own hotspot step does that.
+    # -HotspotScreenFirst: turning the hotspot on is left to the session's own hotspot step (off by default).
     $p = Start-QuestHiddenProcess -Pwsh (Get-QuestPwshExe) -Script $watch -Arguments @('-Url', $LanUrl, '-Once',
         '-WaitMinutes', "$wait", '-StatusFile', $lanStatus, '-ParentPid', "$WorkflowPid")
     $gone = $false
@@ -304,7 +304,7 @@ Write-QuestLog "Playlist session: XR-lock watcher started (PID $($p.Id)): the PC
 #     Skipped while this PC's Wi-Fi is connected to an AP on quest_tools' wifiWhitelist ("5pmY", "3pKe"; joined by the
 #     Wi-Fi step before this): the Quest stays on that AP and reaches this PC there (internet may still go over the
 #     tether; routing is left to Windows). Any other Wi-Fi / Ethernet does not count.
-#     hotspotScreen=false turns it off.
+#     Off unless hotspotScreen=true in playlist-quest.json.
 if ($cfg.hotspotScreen -ne $false) {
     $why = ''
     $hs = @(Get-PlaylistIphoneHotspotAddresses)

@@ -30,7 +30,7 @@
       turned on by hand) is joined. No keyboard: stays on it.
 
   Never fails the workflow (always exit 0). Only switches between saved profiles: no passwords.
-  Settings (playlist-quest.json): pcWifiJoin (true), pcWifiConnectWaitSec (25),
+  Settings (playlist-quest.json): pcWifiJoin (false = off, the default: the Wi-Fi is left alone), pcWifiConnectWaitSec (25),
   pcWifiLeaveOther (true), pcWifiIphoneHotspot ('iPhone'). -DryRun: scans and logs the decision, connects / disconnects nothing.
   Log: %TEMP%\loopsegments-quest-lantab.log ("Playlist Wi-Fi:" lines).
 #>
