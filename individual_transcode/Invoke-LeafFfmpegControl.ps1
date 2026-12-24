@@ -537,7 +537,7 @@ function Set-PlaylistQuitMarkerSafe {
 }
 
 # iPhone hotspot hold: released first, as soon as the workflow starts to end (its catch / finally), so
-# iCloud has the rest of the cleanup to bring hotspot_hold.txt to the phone before it is unplugged.
+# the phone has it (by Bluetooth, about 20 s; else iCloud, later) before it is unplugged.
 # The other holds follow in Release-PlaylistPcHoldsOnQuit. Same process rule; runs once; never throws.
 function Release-PlaylistHotspotHoldOnQuit {
     Set-PlaylistQuitMarkerSafe

@@ -1249,7 +1249,7 @@ try {
     }
 }
 catch [System.UnauthorizedAccessException] {
-    # First, before the waits below: iCloud needs time to bring hotspot_hold.txt to the phone.
+    # First, before the waits below: so the phone has the ended hold (by Bluetooth, else iCloud) before it is unplugged.
     if (Get-Command Release-PlaylistHotspotHoldOnQuit -ErrorAction SilentlyContinue) { Release-PlaylistHotspotHoldOnQuit }
     Write-Warning "Access denied for mutex '$mutexName'."
     $batchFatalError = $true

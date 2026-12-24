@@ -10,8 +10,8 @@
   workflow or companion is left). One run at a time. Every step is skipped when its part is not running.
   Progress: %TEMP%\loopsegments-playlist-shutdown.json (shown on the control page).
 
-    First the iPhone hotspot holds of every workflow and the companion are dropped, so iCloud has the whole
-       shutdown to bring hotspot_hold.txt to the phone (a hold toggled by hand stays);
+    First the iPhone hotspot holds of every workflow and the companion are dropped, so the phone
+       has that (by Bluetooth, else iCloud) before it is unplugged (a hold toggled by hand stays);
     0. stop the workflows' keep-awake, a pending page open and the natural-end cleanup helper
        (this run does that cleanup);
     1. the XR page (Close-PlaylistLocalQuestXrTabs.ps1): its Quest Browser tabs closed first, so
@@ -202,7 +202,7 @@ if ($sessions.Count) { $parts += ('3d_playlist_local ({0})' -f (@($sessions | Fo
 if ($companion.Count) { $parts += 'Loop Segments companion' }
 Set-ShutdownStep -Name 'Session' -Result $(if ($parts.Count) { 'stopping ' + ($parts -join ' + ') } else { 'no workflow or companion running - Quest cleanup only' })
 
-# Before anything slow: hotspot_hold.txt back to 0 for all that is stopped below (iCloud needs time).
+# Before anything slow: hotspot_hold.txt back to 0 for all that is stopped below (it still has to reach the phone).
 Invoke-PlaylistPcHoldsRelease -LogPrefix 'Playlist stop:' -ReleaseArgs @{ HotspotOnly = $true; AllSessions = $true }
 
 # 0. Helpers this run replaces.
@@ -394,7 +394,7 @@ if (-not @(Get-PlaylistQuestCompanionProcesses).Count) {
     if ($orph.Count) { Set-ShutdownStep -Name 'Leftovers' -Result ("stopped {0} orphaned companion REST sink(s) (pid {1})" -f $orph.Count, (@($orph | ForEach-Object { $_.ProcessId }) -join ', ')) }
 }
 
-# 7. The phone's copy of hotspot_hold.txt (a killed workflow or companion did not refresh it).
+# 7. The ended hold once more, if the phone has not saved it yet.
 Update-PlaylistPhoneHotspotHold -LogPrefix 'Playlist stop:'
 
 $script:Status.state = 'done'
