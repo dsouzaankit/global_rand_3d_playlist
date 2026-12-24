@@ -36,7 +36,7 @@
        cleanup's log already says it switched Wi-Fi off;
     This run and every helper it starts run at AboveNormal priority (a fisheye run can starve them).
     6. leftovers: companion REST log sinks whose companion is gone;
-    7. the phone: Files opened for a few seconds so iOS fetches hotspot_hold.txt, unless a quit above did it.
+    7. the phone: the ended hotspot hold sent once more by Bluetooth, unless the phone already saved it.
 
   So the Quest history is deleted exactly once: by the companion's quit, by step 5, or by the
   after-quit helper when the headset was not worn.

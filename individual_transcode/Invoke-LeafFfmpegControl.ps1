@@ -556,7 +556,7 @@ function Release-PlaylistPcHoldsOnQuit {
     try { & (Join-Path $PSScriptRoot 'Invoke-PlaylistPcHolds.ps1') -Release -WorkflowPid $PID } catch { Write-Host "PC holds: release skipped ($($_.Exception.Message))." }
 }
 
-# Last quit step: Files opened on the phone for a few seconds, so iOS fetches the ended hotspot hold. Hidden
+# Last quit step: the ended hotspot hold sent to the phone once more, if it has not saved it yet. Hidden
 # in the background; only in a workflow that released its hold above. Never throws.
 function Update-PlaylistPhoneHotspotHoldOnQuit {
     if (-not $script:PlaylistHotspotHoldReleased) { return }
