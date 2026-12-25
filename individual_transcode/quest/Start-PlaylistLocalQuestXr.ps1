@@ -122,12 +122,12 @@ function Start-PlaylistXrServer {
 # chrome://flags (Quest Browser restarts) and the page opened again. The flags helper tab uses this
 # server's /xr-assets/lsclean (a small 404 page, no login).
 function Open-PlaylistXrOn {
-    param([string] $DeviceSerial, [string] $HostName)
+    param([string] $DeviceSerial, [string] $HostName, [switch] $KeepInFront)   # else the control page ends up in front
     $origin = "http://${HostName}:$($xr.Port)"
     $url = "$origin/xr?mode=$mode"
     $ok = $false
     try {
-        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean")
+        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean" -KeepInFront:$KeepInFront)
     } catch {
         Write-QuestLog "Playlist XR: $($_.Exception.Message)"
     }
@@ -168,7 +168,7 @@ function Watch-PlaylistXrHostName {
         }
         if (-not $stale.Count) { continue }  # closed by the user: nothing to replace
         Write-QuestLog "Playlist XR: the headset no longer resolves $Name - opening the page on $ip."
-        if (-not (Open-PlaylistXrOn -DeviceSerial $dev -HostName $ip)) { continue }
+        if (-not (Open-PlaylistXrOn -DeviceSerial $dev -HostName $ip -KeepInFront)) { continue }
         if (Open-QuestDevTools -DeviceSerial $dev) {
             try { foreach ($t in $stale) { Close-QuestTab -Id $t.id } } finally { Close-QuestDevTools }
             Write-QuestLog "Playlist XR: closed $($stale.Count) tab(s) on $nameOrigin."
