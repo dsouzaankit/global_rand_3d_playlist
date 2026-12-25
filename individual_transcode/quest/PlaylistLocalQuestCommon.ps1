@@ -342,8 +342,8 @@ function Invoke-PlaylistPcHoldsLogged {
     } catch {}
 }
 
-# After a release: Files opened on the phone (hidden, in the background) when nothing holds the hotspot any
-# more, for a workflow or companion that was killed before its own quit did it. Never throws.
+# After a release: the ended hotspot hold sent to the phone once more (by Bluetooth, hidden, in the
+# background) if it has not saved it yet, e.g. after a killed workflow or companion. Never throws.
 function Update-PlaylistPhoneHotspotHold {
     param([string] $LogPrefix = 'Playlist session:')
     Invoke-PlaylistPcHoldsLogged -LogPrefix $LogPrefix -HookArgs @{ RefreshPhone = $true }
