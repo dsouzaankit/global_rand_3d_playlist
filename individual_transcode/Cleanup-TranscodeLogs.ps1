@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   Default: delete all *.log under every discoverable playlist transcode_logs\ tree
-  (M:\m1_media, F:\f1_media, P:\bbf_media, P:\all_scripts) plus global fisheye_temp\logs.
+  ($env:PLAYLIST_MEDIA_ROOTS, else M:\m1_media, F:\f1_media, P:\bbf_media; and the scripts root) plus global fisheye_temp\logs.
   Removes fisheye_batch_prepare\*.finished markers.
   Also deletes files under every discoverable 3d_playlist_local\standardized\ (selective_stdize copies).
   -NoStandardized skips that.
