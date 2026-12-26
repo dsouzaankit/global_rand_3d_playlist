@@ -48,7 +48,6 @@ RUN1_SOURCE_DIRECTORIES = [
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\light_skin_lanii\lsl_short\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\maria_dmar\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\marie_madore\concat',
-    r'P:\p_cld_media\pcld_combo_media_dlna\of_media\shantal_monique\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\bg\sgk_bg_short\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\stef_gurzanski_knight\sgk_nbg_short\concat',
     r'P:\p_cld_media\pcld_combo_media_dlna\of_media\steffy_moreno\concat',
@@ -131,7 +130,6 @@ RUN2_SOURCE_DIRECTORIES = [
     r'F:\f1_media\f_local_media\misc_media_1\swtm',
     r'F:\f1_media\f_local_media\misc_media_1\xb',
     r'F:\f1_media\f_local_media\misc_media_1\zw',
-    r'F:\f1_media\f_local_media\misc_media_1',
 ]
 RUN2_FILE_PATTERNS = ['*.mp4', '*.wmv']
 
@@ -196,7 +194,7 @@ def find_random_files_per_directory(
 
     if output_file:
         with open(output_file, 'a', encoding='utf-8') as f:
-            for _directory, file_path in found_files.items():
+            for file_path in found_files.values():
                 if file_path:
                     f.write(f'{file_path}\n')
 
@@ -227,15 +225,11 @@ def build_2d_media_paths() -> int:
     out.write_text('', encoding='utf-8')
 
     print('Run 1: rand_combo patterns...')
-    run1 = find_random_files_per_directory(
-        run1_dirs, RUN1_FILE_PATTERNS, output_file=str(out)
-    )
+    run1 = find_random_files_per_directory(run1_dirs, RUN1_FILE_PATTERNS, output_file=str(out))
     _print_run_summary('Run 1', run1)
 
     print('Run 2: mp4/wmv patterns...')
-    run2 = find_random_files_per_directory(
-        run2_dirs, RUN2_FILE_PATTERNS, output_file=str(out)
-    )
+    run2 = find_random_files_per_directory(run2_dirs, RUN2_FILE_PATTERNS, output_file=str(out))
     _print_run_summary('Run 2', run2)
 
     with open(out, encoding='utf-8') as f:
