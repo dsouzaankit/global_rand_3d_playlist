@@ -122,6 +122,19 @@ function ConvertTo-StreamTo3DGuiTemplate {
     }
 }
 
+function ConvertTo-LocalStreamTo3DPaths {
+    <#
+    .SYNOPSIS
+      Point the template's plugin paths (C:\Program Files\StreamTo3D\..., also with doubled backslashes) at
+      this PC's StreamTo3D: $env:STREAMTO3D_ROOT, else %ProgramFiles%\StreamTo3D.
+    #>
+    param([Parameter(Mandatory = $true)] [string] $Text)
+    $local = if ($env:STREAMTO3D_ROOT) { $env:STREAMTO3D_ROOT.Trim().Trim('"').TrimEnd('\') } else { Join-Path $env:ProgramFiles 'StreamTo3D' }
+    $saved = 'C:\Program Files\StreamTo3D'
+    if ($local -ieq $saved) { return $Text }
+    return $Text.Replace("$saved\", "$local\").Replace($saved.Replace('\', '\\') + '\\', $local.Replace('\', '\\') + '\\')
+}
+
 function Export-StreamTo3DGuiAvs {
     <#
     .SYNOPSIS
@@ -151,7 +164,7 @@ function Export-StreamTo3DGuiAvs {
         return $null
     }
 
-    $text = [IO.File]::ReadAllText($GuiTemplatePath)
+    $text = ConvertTo-LocalStreamTo3DPaths -Text ([IO.File]::ReadAllText($GuiTemplatePath))
     foreach ($ph in @($script:StreamTo3DSourcePlaceholder, $script:StreamTo3DFpsNumPlaceholder, $script:StreamTo3DFpsDenPlaceholder)) {
         if (-not $text.Contains($ph)) {
             throw "GUI template missing placeholder $ph (rebuild with ConvertTo-StreamTo3DGuiTemplate): $GuiTemplatePath"

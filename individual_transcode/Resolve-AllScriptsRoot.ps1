@@ -161,3 +161,27 @@ function Get-AllScriptsPath {
     if ([string]::IsNullOrWhiteSpace($root)) { return $null }
     return (Join-Path $root $RelativePath)
 }
+
+function Get-PlaylistMediaRoots {
+    <#
+    .SYNOPSIS
+      This PC's media roots: $env:PLAYLIST_MEDIA_ROOTS (process, then User; ';' between folders),
+      else -Default. setup_script_files.py reads the same variable.
+    #>
+    param([string[]] $Default = @())
+    foreach ($scope in @('Process', 'User')) {
+        $raw = [Environment]::GetEnvironmentVariable('PLAYLIST_MEDIA_ROOTS', $scope)
+        $roots = @(([string]$raw) -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
+        if ($roots.Count -gt 0) { return $roots }
+    }
+    return $Default
+}
+
+function Get-LanBitrateSidecarPaths {
+    <# Loop Segments LAN speed-test results under the media roots (default: L:\pcld_ios_media). #>
+    foreach ($root in @(Get-PlaylistMediaRoots -Default @('L:\pcld_ios_media'))) {
+        foreach ($rel in @('scripts\lan_throughput.json', 'archive\lan_recommended_segment_bitrate.json', 'lan_recommended_segment_bitrate.json')) {
+            [System.IO.Path]::Combine($root, $rel)
+        }
+    }
+}

@@ -22,7 +22,7 @@
 
 .PARAMETER DiscoverMediaRoots
   Top-level folders to search for *\3d_playlist_local\individual_transcode\transcode_logs.
-  Default: M:\m1_media, F:\f1_media, P:\bbf_media, <scripts root> (any drive)
+  Default: $env:PLAYLIST_MEDIA_ROOTS + <scripts root>, else M:\m1_media, F:\f1_media, P:\bbf_media, <scripts root>
 
 .PARAMETER IncludeFisheyeTempLogs
   Also delete *.log under FisheyeTempLogsRoot. Default: true.
@@ -108,6 +108,11 @@ $resolvedScriptsRoot = $null
 if (Test-Path -LiteralPath $allScriptsResolver -PathType Leaf) {
     . $allScriptsResolver
     $resolvedScriptsRoot = Resolve-AllScriptsRoot -StartPath $PSScriptRoot
+}
+if (-not $PSBoundParameters.ContainsKey('DiscoverMediaRoots') -and (Get-Command Get-PlaylistMediaRoots -ErrorAction SilentlyContinue)) {
+    # $env:PLAYLIST_MEDIA_ROOTS replaces the built-in drive list on this PC.
+    $envMediaRoots = @(Get-PlaylistMediaRoots)
+    if ($envMediaRoots.Count -gt 0) { $DiscoverMediaRoots = $envMediaRoots + '<scripts root>' }
 }
 $DiscoverMediaRoots = @($DiscoverMediaRoots | ForEach-Object {
     if ($_ -eq '<scripts root>') { if ($resolvedScriptsRoot) { $resolvedScriptsRoot } } else { $_ }

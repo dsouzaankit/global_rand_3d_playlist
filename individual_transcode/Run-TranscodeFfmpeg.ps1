@@ -248,6 +248,7 @@ if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
     . $leafFfmpegControlScript
 }
 . (Join-Path $thisScriptDir 'Resolve-FisheyeBackgroundColor.ps1')
+. (Join-Path $thisScriptDir 'Resolve-VideoEncoder.ps1')
 $cpuPlacementScript = Join-Path $thisScriptDir 'Set-FfmpegCpuPlacement.ps1'
 if (Test-Path -LiteralPath $cpuPlacementScript -PathType Leaf) {
     . $cpuPlacementScript
@@ -573,11 +574,8 @@ function Resolve-SegmentVideoBitrateMbps {
         return $FallbackMbps
     }
 
-    $sidecarCandidates = @(
-        'L:\pcld_ios_media\scripts\lan_throughput.json'
-        'L:\pcld_ios_media\archive\lan_recommended_segment_bitrate.json'
-        'L:\pcld_ios_media\lan_recommended_segment_bitrate.json'
-    )
+    . (Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1')
+    $sidecarCandidates = @(Get-LanBitrateSidecarPaths)
     foreach ($sidecar in $sidecarCandidates) {
         if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) { continue }
         try {
@@ -1509,19 +1507,16 @@ try {
             $fisheyeSettings.OutputHFov, $fisheyeSettings.OutputVFov, $FisheyeInterp, $FisheyeScaleFlags, `
             $sharpenLog, $FisheyeQsvPreset, $fisheyeMbps)
         $bufMbps = [Math]::Min(100, $fisheyeMbps * 2)
+        $videoEncoder = Resolve-FfmpegVideoEncoder -Ffmpeg $ffmpegExe
         $qsvFps = Resolve-QsvCfrFrameRateArg -AvsFullPath $fullInput -SourceMedia $sourceMedia -FfprobeExe $ffprobeExe -AsObject
         $argList += @(
             '-filter_complex_threads', '0',
             '-i', $fullInput,
             '-filter_complex', $fisheyeFilter,
             '-map', '[outv]',
-            '-map', '0:a?',
-            '-c:v', 'av1_qsv',
-            '-preset', $FisheyeQsvPreset,
-            '-rc', 'vbr',
-            '-b:v', "${fisheyeMbps}M",
-            '-maxrate', '100M',
-            '-bufsize', "${bufMbps}M",
+            '-map', '0:a?'
+        ) + (Get-FfmpegVideoEncodeArgs -Encoder $videoEncoder -RateControl vbr -Preset $FisheyeQsvPreset `
+                -BitrateMbps $fisheyeMbps -MaxrateMbps 100 -BufsizeMbps $bufMbps) + @(
             '-r', $qsvFps.Arg,
             '-fps_mode', 'cfr',
             '-c:a', 'copy'
@@ -1534,7 +1529,8 @@ try {
         Write-Host "DLNA segment bitrate: ${segmentMbps}M capped to 80M (av1_qsv CBR degrades near 100M)"
         $segmentMbps = 80
     }
-    Write-Host "DLNA segment encode: ${segmentMbps}M CBR av1_qsv (flat / fisheye pass-2 path)"
+    $videoEncoder = Resolve-FfmpegVideoEncoder -Ffmpeg $ffmpegExe
+    Write-Host "DLNA segment encode: ${segmentMbps}M CBR $videoEncoder (flat / fisheye pass-2 path)"
     # Flat clips are one long ffmpeg run (fisheye pass-2 restarts every ~1 min anyway). The bitrate is read
     # once per clip: a new PC -> Quest result applies from the next clip. No mid-clip restart for it:
     # StreamTo3D's ordered source often fails to open a clip mid-way (0 frames), which cut clips short.
@@ -1569,12 +1565,8 @@ try {
     $argList += @(
         '-i', $fullInput,
         '-map', '0:v',
-        '-map', '0:a?',
-        '-c:v', 'av1_qsv',
-        '-preset', 'slow',
-        '-rc', 'cbr',
-        '-b:v', "${segmentMbps}M",
-        '-maxrate', "${segmentMbps}M",
+        '-map', '0:a?'
+    ) + (Get-FfmpegVideoEncodeArgs -Encoder $videoEncoder -RateControl cbr -Preset 'slow' -BitrateMbps $segmentMbps) + @(
         '-pix_fmt', 'nv12'
     ) + $segmentFpsArgs + $segmentAudioArgs + $segmentMuxerOutArgs + @($outPath)
     }

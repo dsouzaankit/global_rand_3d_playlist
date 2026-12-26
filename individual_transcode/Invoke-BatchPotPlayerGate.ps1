@@ -1245,14 +1245,13 @@ function Resolve-CompanionBinaryFolder {
     if (-not [string]::IsNullOrWhiteSpace($PlaylistLocal)) {
         [void]$candidates.Add([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($PlaylistLocal, 'AutoHotkey')))
     }
-    # <scripts root>\AutoHotkey on any drive (ALL_SCRIPTS_ROOT / pointer / <X>:\all_scripts), then legacy P:.
+    # <scripts root>\AutoHotkey on any drive (ALL_SCRIPTS_ROOT / pointer / <X>:\all_scripts).
     $allScriptsResolver = Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1'
     if (Test-Path -LiteralPath $allScriptsResolver -PathType Leaf) {
         . $allScriptsResolver
         $ahk = Get-AllScriptsPath -RelativePath 'AutoHotkey' -StartPath $PlaylistLocal
         if ($ahk) { [void]$candidates.Add($ahk) }
     }
-    [void]$candidates.Add('P:\all_scripts\AutoHotkey')
     $seen = @{}
     foreach ($c in $candidates) {
         if ([string]::IsNullOrWhiteSpace($c) -or $seen.ContainsKey($c)) { continue }

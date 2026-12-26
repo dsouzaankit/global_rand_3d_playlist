@@ -3,7 +3,7 @@
 Page: individual_transcode/xr/xr-player.html + xr-app.js (this project's playlists). Engine:
 xr-components.js + aframe.min.js from the shared quest_tools repo (quest_tools/xr, the one editable copy;
 --engine-dir, else $QUEST_TOOLS_REPO, <ALL_SCRIPTS_ROOT>/quest_tools, a quest_tools folder next to any
-parent of this folder, then P:/all_scripts/quest_tools). Ported from ios_3d_loop_segments, where the
+parent of this folder, then the recorded scripts root, then <any drive>:/all_scripts). Ported from ios_3d_loop_segments, where the
 iPhone app serves /xr. Here the media is the 3d_playlist_local
 DLNA segment store (%APPDATA%\\3d_playlist_local\\{hybrid,fisheye,flat}\\3d_op_NN[_Suffix].mkv), the
 same files the subst M:\\m1_media\\3d_fullsbs_trans share shows to SKYBOX.
@@ -373,7 +373,14 @@ def find_engine_dir(explicit: str = "") -> str | None:
         if parent == d:
             break
         d = parent
-    cands.append(r"P:\all_scripts\quest_tools\xr")
+    # Scripts root recorded by Resolve-AllScriptsRoot.ps1 / setup_script_files.py, else <any drive>:\all_scripts.
+    try:
+        pointer = os.path.join(os.environ.get("LOCALAPPDATA", ""), "3d_playlist_local", "all_scripts_root.txt")
+        with open(pointer, encoding="utf-8-sig") as fh:
+            cands.append(os.path.join(fh.read().strip(), "quest_tools", "xr"))
+    except OSError:
+        pass
+    cands += [f"{c}:\\all_scripts\\quest_tools\\xr" for c in "CDEFGHIJKLMNOPQRSTUVWXYZ"]
     for c in cands:
         if all(os.path.isfile(os.path.join(c, n)) for n in ENGINE_ASSETS):
             return os.path.abspath(c)

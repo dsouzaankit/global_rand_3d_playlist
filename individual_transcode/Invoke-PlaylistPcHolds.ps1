@@ -18,7 +18,7 @@
   Never fails or stops the workflow: any problem is one line.
 
   windows_tools: $env:WINDOWS_TOOLS_REPO, else <scripts root>\windows_tools (Resolve-AllScriptsRoot.ps1),
-  else a windows_tools folder next to any parent folder, else P:\all_scripts\windows_tools.
+  else a windows_tools folder next to any parent folder.
   Off: $env:PLAYLIST_RGB_WEBCAM = '0' / $env:PLAYLIST_PC_AWAKE = '0', or "rgbWebcamOff": false /
   "pcAwake": false in quest\playlist-quest.json.
 #>
@@ -42,7 +42,6 @@ try {
     } catch {}
     $d = $PSScriptRoot
     while ($d) { $candidates += Join-Path $d 'windows_tools'; $d = Split-Path -Parent $d }
-    $candidates += 'P:\all_scripts\windows_tools'
     $tool = $candidates | Where-Object { $_ } | ForEach-Object { "$($_.TrimEnd('\'))\Invoke-SessionHolds.ps1" } |
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
     if (-not $tool) {

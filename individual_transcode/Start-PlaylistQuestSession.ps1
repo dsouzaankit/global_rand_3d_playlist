@@ -99,7 +99,10 @@ try {
     $qtCandidates = @($env:QUEST_TOOLS_REPO, $(if ($env:ALL_SCRIPTS_ROOT) { Join-Path $env:ALL_SCRIPTS_ROOT 'quest_tools' }))
     $d = $PSScriptRoot
     while ($d) { $qtCandidates += (Join-Path $d 'quest_tools'); $d = Split-Path -Parent $d }
-    $questTools = @($qtCandidates + 'P:\all_scripts\quest_tools') |
+    . (Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1')
+    $scriptsRoot = Resolve-AllScriptsRoot -StartPath $PSScriptRoot -NoRegister
+    if ($scriptsRoot) { $qtCandidates += (Join-Path $scriptsRoot 'quest_tools') }
+    $questTools = @($qtCandidates) |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath (Join-Path $_ 'QuestTools.ps1') -PathType Leaf) } |
         Select-Object -First 1
     if (-not $questTools) {
@@ -114,7 +117,7 @@ try {
     }
     $playlistCfg = Join-Path $PSScriptRoot 'quest\playlist-quest.json'
     $qtCfg = Join-Path $env:QUEST_TOOLS_REPO 'quest-tools.json'
-    $lsRoots = @($env:LOOPSEGMENTS_IOS_REPO, $(if ($env:ALL_SCRIPTS_ROOT) { Join-Path $env:ALL_SCRIPTS_ROOT 'iOS apps\ios_3d_loop_segments' }), 'P:\all_scripts\iOS apps\ios_3d_loop_segments')
+    $lsRoots = @($env:LOOPSEGMENTS_IOS_REPO, $(if ($scriptsRoot) { Join-Path $scriptsRoot 'iOS apps\ios_3d_loop_segments' }))
     $legacyCfg = @($lsRoots | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'windows\loop-segments-windows.json' } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
     if ((Get-PlaylistHookSetting -Files @($playlistCfg, $legacyCfg) -Keys @('session', 'questPlaylistSession')) -eq $false) {
         Write-Host 'Quest session: off (session=false).'

@@ -23,7 +23,8 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $StreamTo3DRoot = 'C:\Program Files\StreamTo3D',
+    # Default: $env:STREAMTO3D_ROOT, else %ProgramFiles%\StreamTo3D.
+    [string] $StreamTo3DRoot = $(if ($env:STREAMTO3D_ROOT) { $env:STREAMTO3D_ROOT } else { Join-Path $env:ProgramFiles 'StreamTo3D' }),
     # Default: parent of the AviSynth+ 64-bit plugin folder in HKLM\SOFTWARE\AviSynth (plugindir+).
     [string] $AviSynthRoot = '',
     [switch] $SkipJunction,
@@ -69,7 +70,7 @@ function Test-IsAdmin {
 if ([string]::IsNullOrWhiteSpace($AviSynthRoot)) {
     $pluginDir = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\AviSynth' -Name 'plugindir+' -ErrorAction SilentlyContinue).'plugindir+'
     if (-not [string]::IsNullOrWhiteSpace($pluginDir)) { $AviSynthRoot = Split-Path -Parent $pluginDir }
-    else { $AviSynthRoot = 'C:\Program Files (x86)\AviSynth+' }
+    else { $AviSynthRoot = Join-Path ${env:ProgramFiles(x86)} 'AviSynth+' }
 }
 $AviSynthRoot = $AviSynthRoot.TrimEnd('\')
 if (-not (Test-Path -LiteralPath (Join-Path $AviSynthRoot $checkFile) -PathType Leaf)) {

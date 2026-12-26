@@ -55,6 +55,7 @@ if (Test-Path -LiteralPath $leafFfmpegControlScript -PathType Leaf) {
     . $leafFfmpegControlScript
 }
 . (Join-Path $PSScriptRoot 'Resolve-FisheyeBackgroundColor.ps1')
+. (Join-Path $PSScriptRoot 'Resolve-VideoEncoder.ps1')
 $cpuPlacementScript = Join-Path $PSScriptRoot 'Set-FfmpegCpuPlacement.ps1'
 if (Test-Path -LiteralPath $cpuPlacementScript -PathType Leaf) {
     . $cpuPlacementScript
@@ -513,10 +514,11 @@ $layout = if ($settings.IsSbs) { 'SBS L/R' } else { 'flat -> single fisheye eye'
 $mbps = $VideoBitrateMbps
 if ($mbps -lt 1) { throw "VideoBitrateMbps must be >= 1 (got $VideoBitrateMbps)." }
 $bufMbps = [Math]::Min(100, $mbps * 2)
+$videoEncoder = Resolve-FfmpegVideoEncoder -Ffmpeg $encodeFfmpeg
 $fpsNote = if ($sourceFpsArg) { " fps=$sourceFpsArg" } else { '' }
-Write-Host ("Fisheye v360: {0} {1}x{2} -> eye {3}; mezzanine=av1_qsv preset={4} gq={5} VBR ~{6}M{7}; fragmented MP4; out {8}" -f `
+Write-Host ("Fisheye v360: {0} {1}x{2} -> eye {3}; mezzanine={9} preset={4} gq={5} VBR ~{6}M{7}; fragmented MP4; out {8}" -f `
     $layout, $settings.SbsWidth, $settings.SbsHeight, $settings.EyeSize, `
-    $FisheyeQsvPreset, $GlobalQuality, $mbps, $fpsNote, $outFile)
+    $FisheyeQsvPreset, $GlobalQuality, $mbps, $fpsNote, $outFile, $videoEncoder)
 Write-Host ("Fisheye background: {0} ({1}, from {2})" -f $fisheyeBg.Name, $fisheyeBg.Css, $fisheyeBg.Source)
 
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -535,15 +537,9 @@ $argList += @(
     '-map', '[outv]',
     '-map', '0:a?'
 )
+$argList += Get-FfmpegVideoEncodeArgs -Encoder $videoEncoder -RateControl vbr -Preset $FisheyeQsvPreset `
+    -GlobalQuality $GlobalQuality -Gop 60 -BitrateMbps $mbps -BufsizeMbps $bufMbps
 $argList += @(
-    '-c:v', 'av1_qsv',
-    '-preset', $FisheyeQsvPreset,
-    '-global_quality', [string]$GlobalQuality,
-    '-g', '60',
-    '-rc', 'vbr',
-    '-b:v', "${mbps}M",
-    '-maxrate', "${mbps}M",
-    '-bufsize', "${bufMbps}M",
     '-c:a', 'aac',
     '-b:a', '192k',
     '-ar', '48000',

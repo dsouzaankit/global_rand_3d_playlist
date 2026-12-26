@@ -323,7 +323,12 @@ function Get-HybridWorkflowConfigCandidates {
     if (-not [string]::IsNullOrWhiteSpace($env:ALL_SCRIPTS_ROOT)) {
         & $add ([System.IO.Path]::Combine($env:ALL_SCRIPTS_ROOT, '3d_playlist_local', 'hybrid_workflow.json'))
     }
-    & $add 'P:\all_scripts\3d_playlist_local\hybrid_workflow.json'
+    $rootResolver = Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1'
+    if (Test-Path -LiteralPath $rootResolver -PathType Leaf) {
+        . $rootResolver
+        $scriptsRoot = Resolve-AllScriptsRoot -StartPath $PSScriptRoot -NoRegister
+        if ($scriptsRoot) { & $add ([System.IO.Path]::Combine($scriptsRoot, '3d_playlist_local', 'hybrid_workflow.json')) }
+    }
     return @($list)
 }
 

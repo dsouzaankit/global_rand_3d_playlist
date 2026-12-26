@@ -3,7 +3,8 @@
 # Close-PlaylistLocalQuestXrTabs.ps1. Everything playlist-specific lives here, in 3d_playlist_local;
 # the generic headset layer (adb, sensor, keep-awake, Wi-Fi, Quest Browser, the shared control page
 # host, the session cleanup) is the quest_tools repo: $env:QUEST_TOOLS_REPO, else
-# <ALL_SCRIPTS_ROOT>\quest_tools, else a quest_tools folder next to this repo, then P:\all_scripts.
+# <ALL_SCRIPTS_ROOT>\quest_tools, else a quest_tools folder next to this repo, else
+# <scripts root>\quest_tools (Resolve-AllScriptsRoot.ps1, any drive).
 # Dot-sourcing this loads it (Find-QuestAdbExe, Invoke-Adb, Write-QuestLog, Register-QuestControlTiles, ...).
 #
 # Settings: playlist-quest.json next to this file (per PC, git-ignored; playlist-quest.example.json
@@ -16,7 +17,9 @@ function Find-PlaylistQuestToolsRepo {
     if ($env:ALL_SCRIPTS_ROOT) { $candidates.Add((Join-Path $env:ALL_SCRIPTS_ROOT 'quest_tools')) }
     $d = $PSScriptRoot
     while ($d) { $candidates.Add((Join-Path $d 'quest_tools')); $d = Split-Path -Parent $d }
-    $candidates.Add('P:\all_scripts\quest_tools')
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Resolve-AllScriptsRoot.ps1')
+    $root = Resolve-AllScriptsRoot -StartPath $PSScriptRoot -NoRegister
+    if ($root) { $candidates.Add((Join-Path $root 'quest_tools')) }
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath (Join-Path $c 'QuestTools.ps1') -PathType Leaf)) { return [System.IO.Path]::GetFullPath($c) }
     }
