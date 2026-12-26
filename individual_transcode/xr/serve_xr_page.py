@@ -778,9 +778,15 @@ def snapshot_watcher(server) -> None:
     while True:
         time.sleep(1.0)
         now = time.time()
-        for folder in [f for f, t in list(server.watched.items()) if now - t < WATCH_SEC]:
+        folders = [f for f, t in list(server.watched.items()) if now - t < WATCH_SEC]
+        starts = run_starts()[0] if folders else {}
+        for folder in folders:
             for e, st, growing in segment_states(server.opts.root, folder, now):
                 if growing or st.st_size <= 0:
+                    continue
+                # Leftovers of an earlier run (another suffix, never rewritten) would push this run's copies
+                # out of SNAP_KEEP, and be copied again every minute. Copied on request only.
+                if st.st_mtime < starts.get(folder, 0):
                     continue
                 rel = "%s/%s" % (folder, e.name)
                 ver = (st.st_size, int(st.st_mtime * 1000))

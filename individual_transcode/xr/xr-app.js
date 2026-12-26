@@ -21,6 +21,7 @@
   var playlists = { hybrid: [], fisheye: [], flat: [] };
   var mode = normalizeMode(CFG.defaultMode);
   var loadedModifiedMs = 0;
+  var loadedGrowing = false;  // that version was still being muxed when loaded
   var listsLoaded = false;
   var index = 0;
   var wantPlay = false;
@@ -522,7 +523,10 @@
       else xrResetPlaybackPipeline();
     } catch (eReset) {}
     var proj = applyProjection(item);
-    if (!isReplay) loadedModifiedMs = item.modifiedMs || 0;
+    if (!isReplay) {
+      loadedModifiedMs = item.modifiedMs || 0;
+      loadedGrowing = !!item.growing;
+    }
     try { xrLog("loadIndex", { i: index, name: item.name, proj: proj, replay: !!isReplay, presenting: !!xrIsPresenting(), sawAv1Tex: !!__xrDs.sawAv1Tex }); } catch (eLog) {}
     markPlayIntent(isReplay ? "replay" : "load");
     video.src = item.url;
@@ -547,7 +551,9 @@
     if (wantPlay) {
       var p = video.play();
       if (p && typeof p.then === "function") {
-        p.then(refreshSphereShader).catch(function () {
+        p.then(refreshSphereShader).catch(function (e) {
+          // A failed or replaced source also rejects play(): only a real block is a stop.
+          if (e && e.name && e.name !== "NotAllowedError") return;
           wantPlay = false;
           setLabel("Play blocked — tap Launch Engine");
         });
@@ -575,11 +581,13 @@
   }
   // Slots the server marks stale are left over from an earlier run. Loop them until this run has a
   // finished slot (one still being muxed would stall at the write head), then play only this run's.
+  // Two slots of this run = the older one is finished: at each changeover both look "growing" for ~2.5 s
+  // (one just closed, the next just opened), which must not bring the leftovers back.
   var staleLoop = { hybrid: false, fisheye: false, flat: false };
   function pickRun(list) {
     var fresh = list.filter(function (e) { return !e.stale; });
     var stale = list.filter(function (e) { return e.stale; });
-    if (!stale.length || fresh.some(function (e) { return !e.growing; })) return { list: fresh, stale: false };
+    if (!stale.length || fresh.length > 1 || fresh.some(function (e) { return !e.growing; })) return { list: fresh, stale: false };
     return { list: stale, stale: true };
   }
   function setPlaylists(files) {
@@ -702,22 +710,24 @@
       });
   }
   // Live follow of the wrap-2 slots: after a clip ends, play the next segment written after it
-  // (oldest such first). Wait while it is still being muxed, unless a newer one already exists
-  // (the writer has moved on, so it is complete). Falls back to name order when nothing is newer.
+  // (oldest such first). Wait while it is still being muxed. The writer runs up to 1.2x, so playback can
+  // fall a whole lap behind: then the next finished one is a newer version of the slot just played.
+  // Falls back to name order when nothing is newer.
   var advancing = false;
   function advanceLive() {
     if (advancing) return;
     advancing = true;
     var curName = (activePlaylist()[index] || {}).name;
     var since = loadedModifiedMs;
+    var sawGrowing = loadedGrowing;  // played live: its final mtime is newer, but it is the same minute
     var tries = 0;
     function pick() {
       var list = activePlaylist();
-      var newer = list.filter(function (e) { return e.name !== curName && e.modifiedMs > since; });
+      var newer = list.filter(function (e) { return e.modifiedMs > since && (e.name !== curName || !sawGrowing); });
       if (!newer.length) return null;
       var next = newer[0];
-      var growing = next.growing && newer.length === 1;
-      return { item: next, growing: growing };
+      // Growing with a newer one after it = just closed, finished within ~2.5 s.
+      return { item: next, growing: next.growing, closing: next.growing && newer.length > 1 };
     }
     function step() {
       fetchLists().then(function (files) {
@@ -745,7 +755,7 @@
         }
         // Longer than a normal handover (~2 s): replay recent chunks instead of holding a frozen frame,
         // the next one when a replay ends or fails; the new slot cuts in as soon as it is finished.
-        if (tries >= 3 && wantPlay && (!replay.active || video.ended) && startReplay()) {
+        if (tries >= 3 && !(p && p.closing) && wantPlay && (!replay.active || video.ended) && startReplay()) {
           setTimeout(step, 1000);
           return;
         }

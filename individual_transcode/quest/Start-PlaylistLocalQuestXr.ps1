@@ -116,18 +116,42 @@ function Start-PlaylistXrServer {
     return $false
 }
 
+# After a flag restart: the phone LAN page again, when its tab was open before (signed in, so through
+# Loop Segments' own opener, like the session's step 3b; it opens the control page first itself).
+function Restore-PlaylistPhoneLanPage {
+    param([string[]] $LostUrls)
+    $lanUrl = Get-PlaylistCompanionLanUrl
+    $watch = Get-PlaylistCompanionQuestWatchScript
+    if (-not $lanUrl -or -not $watch) { return }
+    $lan = ConvertTo-QuestOrigin -Url $lanUrl
+    if (-not @($LostUrls | Where-Object { (ConvertTo-QuestOrigin -Url $_) -eq $lan }).Count) { return }
+    if (-not (Test-PlaylistPhoneLanPage -Url $lanUrl)) {
+        Write-QuestLog "Playlist XR: phone LAN page $lanUrl no longer answers - not opened again after the restart."
+        return
+    }
+    Write-QuestLog "Playlist XR: the restart closed the phone LAN page too - opening $lanUrl again."
+    $p = Start-QuestHiddenProcess -Pwsh (Get-QuestPwshExe) -Script $watch -Arguments @('-Url', $lanUrl, '-Once',
+        '-WaitMinutes', '1', '-ParentPid', "$WorkflowPid")
+    if (-not $p.WaitForExit(120000)) {
+        try { $p.Kill($true) } catch {}
+        Write-QuestLog 'Playlist XR: phone LAN page open timed out.'
+    }
+}
+
 # Opens the page on -HostName; $true when it is open. quest_tools' Open-QuestPage, in this process:
 # registered in the shared origin list (owner 3d_playlist_local-xr), a normal tab with no sign-in (an
 # open tab on this origin reused), then isSecureContext read and, when false, the origin added to
 # chrome://flags (Quest Browser restarts) and the page opened again. The flags helper tab uses this
-# server's /xr-assets/lsclean (a small 404 page, no login).
+# server's /xr-assets/lsclean (a small 404 page, no login). That restart drops every tab: Open-QuestPage
+# brings the control page back, Restore-PlaylistPhoneLanPage the phone LAN page.
 function Open-PlaylistXrOn {
     param([string] $DeviceSerial, [string] $HostName, [switch] $KeepInFront)   # else the control page ends up in front
     $origin = "http://${HostName}:$($xr.Port)"
     $url = "$origin/xr?mode=$mode"
     $ok = $false
     try {
-        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean" -KeepInFront:$KeepInFront)
+        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean" -KeepInFront:$KeepInFront `
+            -AfterRestart { param($d, $lost) Restore-PlaylistPhoneLanPage -LostUrls $lost })
     } catch {
         Write-QuestLog "Playlist XR: $($_.Exception.Message)"
     }
