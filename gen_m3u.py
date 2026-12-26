@@ -9,7 +9,7 @@ from pathlib import Path
 from pprint import pprint
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SOURCE_DIR = Path(r'C:\ProgramData\StreamTo3D')
+SOURCE_DIR = Path(os.environ.get('ProgramData') or r'C:\ProgramData') / 'StreamTo3D'
 AVS_DIR = SCRIPT_DIR / 'avs'
 M3U_PATH = SCRIPT_DIR / 'playlist.m3u'
 DPL_PATH = SCRIPT_DIR / 'playlist_potplayer.dpl'
@@ -21,6 +21,9 @@ PREF_SUBSTR_MAX_CNT = 30
 def move_avs_files(source_dir: Path, dest_dir: Path) -> None:
     """Move every .avs under source_dir (recursively) into dest_dir."""
     dest_dir.mkdir(parents=True, exist_ok=True)
+    if not source_dir.is_dir():
+        print(f'StreamTo3D folder not found: {source_dir} (nothing to move)')
+        return
     for file_path in source_dir.rglob('*.avs'):
         destination = dest_dir / file_path.name
         try:

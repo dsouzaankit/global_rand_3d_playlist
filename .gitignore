@@ -35,3 +35,6 @@ ai/*.json
 
 # Per-PC Quest session settings (individual_transcode\quest\playlist-quest.example.json lists the keys)
 individual_transcode/quest/playlist-quest.json
+
+# Per-PC source folders for select_rand_media_per_category.py (format: Readme.txt)
+media_sources.json

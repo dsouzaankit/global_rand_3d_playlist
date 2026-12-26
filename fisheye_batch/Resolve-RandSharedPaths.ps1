@@ -22,10 +22,11 @@ function Get-RandAllScriptsRoot {
 }
 
 function Get-RandSharedPath {
-    # Path under the scripts root; legacy P:\all_scripts when no root is found (callers test that it exists).
+    # Path under the scripts root; this project's parent folder when no root is found (callers test that
+    # it exists). Never a fixed drive letter: Join-Path throws when the drive is missing on this PC.
     param([Parameter(Mandatory = $true)][string] $RelativePath)
     $root = Get-RandAllScriptsRoot
-    if ([string]::IsNullOrWhiteSpace($root)) { $root = 'P:\all_scripts' }
+    if ([string]::IsNullOrWhiteSpace($root)) { $root = Split-Path -Parent $script:RandProjectRoot }
     return [System.IO.Path]::Combine($root, $RelativePath)
 }
 

@@ -695,8 +695,8 @@ if ($PrepareHeartbeatSec -gt 0) {
 } else {
     Write-Host 'Prepare wait heartbeat: disabled'
 }
-Write-Host "Pass 1:          av1_qsv 50M fragmented mezzanine"
-Write-Host "Pass 2:          av1_qsv 75M DLNA segments (-readrate 1 viewing pace, preset slow)"
+Write-Host "Pass 1:          auto-detected encoder (av1_qsv first) 50M fragmented mezzanine"
+Write-Host "Pass 2:          auto-detected encoder (av1_qsv first) 75M DLNA segments (-readrate 1 viewing pace, preset slow)"
 $fisheyeSegmentOutDir = if (Get-Command Get-DlnaSegmentOutputDirectory -ErrorAction SilentlyContinue) {
     Get-DlnaSegmentOutputDirectory -Kind fisheye
 } else {

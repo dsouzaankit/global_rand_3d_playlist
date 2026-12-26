@@ -3,8 +3,12 @@ Run sequence:
 # Scripts root:  <root> = folder with 3d_playlist_local\, py_venv1\, setup_venv.bat, AutoHotkey\. Any drive/path;
 #                found as in 3d_playlist_local\Readme.txt (ALL_SCRIPTS_ROOT env var, then this project's parent
 #                folders, then the other places listed there). The batch prints "Scripts root: ...".
-#                P:\all_scripts in the commands below is the default location.
-# Canonical:     <root>\global_rand_3d_playlist  (run here; no F:\all_scripts hub)
+#                Commands below run from this project's folder, so they work on any drive.
+#                No root found: this project's own synced individual_transcode\ is used.
+# Another PC:    what to install, the per-PC environment variables and the encoder choice (first that works: Intel,
+#                NVIDIA, AMD, then CPU) are in 3d_playlist_local\Readme.txt, "Running on another PC". Where this
+#                file says av1_qsv, read "the chosen encoder".
+# Canonical:     <root>\global_rand_3d_playlist  (run here)
 # Transcode:     robocopy from <root>\3d_playlist_local\individual_transcode on batch start
 # PowerShell:    pwsh 7 when installed, else Windows PowerShell 5.1. Started from a 5.1 window, the run_batch_*_rand.ps1
 #                launchers continue in pwsh in the same window; all child scripts use pwsh too.
@@ -40,35 +44,40 @@ Run sequence:
 #   Hard-kill of the batch console skips finally (no obfuscate/subst cleanup until next normal quit
 #     or manual Cleanup-DlnaSegmentRoot.ps1).
 
-P:
-cd P:\all_scripts\global_rand_3d_playlist
+# Open PowerShell in this project's folder (Set-Location also changes drive):
+Set-Location '<root>\global_rand_3d_playlist'
 
 # 1.
 # overwrites 2d_media_paths.txt in this folder (double-click .py or: python select_rand_media_per_category.py; pauses 5s then exits)
 #   python select_rand_media_per_category.py --no-pause   (for scripts / automation)
+# Media folders: a folder missing on its listed drive is looked up at the same path on every other drive.
+#   Folders laid out differently on this PC: put media_sources.json beside the script (git-ignored). It replaces
+#   both built-in lists; run1 = folders with rand_combo files, run2 = folders to pick any mp4/wmv from:
+#   {"run1": ["D:\\media\\combos"], "run2": ["D:\\media\\clips", "%USERPROFILE%\\Videos"]}
+# 2d_media_paths.txt holds this PC's full paths: run this step again after moving to another PC.
 
 # 2.
 # StreamTo3D > Settings > Conversion > Ffmpeg Options: -h 
-# StreamTo3D > Convert > 'Select 2D Video...' dialog > Filter: List (.txt) > P:\all_scripts\global_rand_3d_playlist\2d_media_paths.txt
-# StreamTo3D > Convert > 'Select Dest. Dir...' dialog > P:\all_scripts\global_rand_3d_playlist\op_logs
+# StreamTo3D > Convert > 'Select 2D Video...' dialog > Filter: List (.txt) > <root>\global_rand_3d_playlist\2d_media_paths.txt
+# StreamTo3D > Convert > 'Select Dest. Dir...' dialog > <root>\global_rand_3d_playlist\op_logs
 # if no 'Converting: ...' process loop, restart app and retry!
 # wait for batch to finish with error logs saved to .\op_logs (ignore them)
 
 # 3.
-# moves new avs files from 'C:\ProgramData\StreamTo3D\...' to .\avs (creates .\avs if missing)
+# moves new avs files from '%ProgramData%\StreamTo3D\...' to .\avs (creates .\avs if missing)
 # sorts avs file list newest first (newest 'rand_combo' first, up to custom max count 30)
 #   + writes playlist.m3u and playlist_potplayer.dpl (PotPlayer, remembers play position)
-P:\all_scripts\global_rand_3d_playlist\gen_m3u.py
+python .\gen_m3u.py
 
 # 4.
 # optional/as-needed
-P:\all_scripts\global_rand_3d_playlist\purge_old_data.py
+python .\purge_old_data.py
 
 # =============================================================================
 # HYBRID batch (per-clip flat vs fisheye from bitrate + codec; uses 2d_media_paths.txt)
 # =============================================================================
 # Recommended automated path when mixed flat/fisheye DLNA is wanted:
-P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
+.\run_batch_vr_hybrid_rand.ps1
 #   Same PotPlayer gate / -ResumeAfter / DPL seek / -BatchTimeoutSec 5400 as fisheye-only.
 #   Syncs individual_transcode from <root>\3d_playlist_local; Purge-OldAvs -KeepCount 50 under .\avs
 #     (purge skips if .\avs is missing; hybrid recreates it on first flat AVS write)
@@ -116,7 +125,7 @@ P:\all_scripts\global_rand_3d_playlist\run_batch_vr_hybrid_rand.ps1
 #   Browse to your start clip; triple-left-click in video area (or File > Exit) closes PotPlayer -> batch runs
 #   PotPlayer-only gate (no transcode): fisheye_batch\Invoke-RandPotPlayerGateOnly.ps1
 #   Console: Space=pause/resume leaf DLNA export; Enter=cancel (same as hybrid)
-P:\all_scripts\global_rand_3d_playlist\run_batch_fisheye_rand.ps1
+.\run_batch_fisheye_rand.ps1
 #   -SkipPotPlayer to skip gate; -DryRun to preview queue; -SkipPotPlayerSeek for 0s start on every clip
 #   Already-3D (Test-RandSkipStreamTo3DMediaName): Run-SegmentCopyAsIs -> ...\hybrid\ (not skipped; no prepare/chase)
 #     As-is remux ignores encode bitrate / -maxrate caps; batch deadline still applies.

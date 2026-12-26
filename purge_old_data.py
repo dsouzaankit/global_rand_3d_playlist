@@ -37,6 +37,9 @@ def retain_newest_files(directory_path, num_to_keep: int) -> None:
 
 def retain_top_n_lines(file_path: str, n: int) -> None:
     """Truncate file_path to its first n lines."""
+    if not os.path.isfile(file_path):
+        print(f"Error: File not found at '{file_path}'")
+        return
     temp_file_path = file_path + '.temp'
     with open(file_path, 'r', encoding='utf-8') as f_in, open(temp_file_path, 'w', encoding='utf-8') as f_out:
         for i, line in enumerate(f_in):

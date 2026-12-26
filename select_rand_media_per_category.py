@@ -1,18 +1,23 @@
 # Picks one random media file per source directory (run 1: rand_combo, run 2: mp4/wmv).
 # Builds 2d_media_paths.txt once, pauses briefly so double-click users can read output, then exits.
+# Folders missing on their listed drive are looked up at the same path on the other drives; a per-PC
+# media_sources.json beside this script replaces the lists below (format: Readme.txt).
 # CLI: --no-pause (exit immediately), --pause N (seconds before exit, default 5). Writes beside this script.
 
 import glob
+import json
 import os
 import random
+import string
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 OUTPUT_FILENAME = '2d_media_paths.txt'
+SOURCES_FILENAME = 'media_sources.json'
 DEFAULT_PAUSE_SEC = 5
 
 RUN1_SOURCE_DIRECTORIES = [
@@ -131,6 +136,46 @@ RUN2_SOURCE_DIRECTORIES = [
 RUN2_FILE_PATTERNS = ['*.mp4', '*.wmv']
 
 
+def ready_drives() -> List[str]:
+    return [f'{c}:\\' for c in string.ascii_uppercase if os.path.isdir(f'{c}:\\')]
+
+
+def resolve_source_directory(directory: str, drives: List[str]) -> str:
+    """Return directory, or the same path on another drive when it is missing (drive letters differ per PC)."""
+    if os.path.isdir(directory):
+        return directory
+    drive, tail = os.path.splitdrive(directory)
+    if len(drive) == 2 and tail.startswith(('\\', '/')):
+        for root in drives:
+            candidate = os.path.join(root, tail.lstrip('\\/'))
+            if os.path.isdir(candidate):
+                return candidate
+    return directory
+
+
+def load_source_directories() -> Tuple[List[str], List[str]]:
+    """(run 1, run 2) folders: media_sources.json when present, else the lists above."""
+    config = SCRIPT_DIR / SOURCES_FILENAME
+    run1, run2 = RUN1_SOURCE_DIRECTORIES, RUN2_SOURCE_DIRECTORIES
+    if config.is_file():
+        data = json.loads(config.read_text(encoding='utf-8-sig'))
+        run1, run2 = data.get('run1', []), data.get('run2', [])
+        print(f'Source folders from: {config}')
+    drives = ready_drives()
+    resolved = tuple(
+        list(dict.fromkeys(resolve_source_directory(os.path.expandvars(d), drives) for d in dirs))
+        for dirs in (run1, run2)
+    )
+    missing = [d for dirs in resolved for d in dirs if not os.path.isdir(d)]
+    if missing:
+        print(f'{len(missing)} source folder(s) not found on any drive, skipped:')
+        for directory in missing[:5]:
+            print(f'  {directory}')
+        if len(missing) > 5:
+            print(f'  ... and {len(missing) - 5} more')
+    return resolved
+
+
 def find_random_files_per_directory(
     source_dirs: List[str],
     patterns: List[str],
@@ -177,18 +222,19 @@ def relaunch_with_console_if_needed() -> None:
 
 
 def build_2d_media_paths() -> int:
+    run1_dirs, run2_dirs = load_source_directories()
     out = output_path()
     out.write_text('', encoding='utf-8')
 
     print('Run 1: rand_combo patterns...')
     run1 = find_random_files_per_directory(
-        RUN1_SOURCE_DIRECTORIES, RUN1_FILE_PATTERNS, output_file=str(out)
+        run1_dirs, RUN1_FILE_PATTERNS, output_file=str(out)
     )
     _print_run_summary('Run 1', run1)
 
     print('Run 2: mp4/wmv patterns...')
     run2 = find_random_files_per_directory(
-        RUN2_SOURCE_DIRECTORIES, RUN2_FILE_PATTERNS, output_file=str(out)
+        run2_dirs, RUN2_FILE_PATTERNS, output_file=str(out)
     )
     _print_run_summary('Run 2', run2)
 
