@@ -516,9 +516,9 @@ if ($mbps -lt 1) { throw "VideoBitrateMbps must be >= 1 (got $VideoBitrateMbps).
 $bufMbps = [Math]::Min(100, $mbps * 2)
 $videoEncoder = Resolve-FfmpegVideoEncoder -Ffmpeg $encodeFfmpeg
 $fpsNote = if ($sourceFpsArg) { " fps=$sourceFpsArg" } else { '' }
-Write-Host ("Fisheye v360: {0} {1}x{2} -> eye {3}; mezzanine={9} preset={4} gq={5} VBR ~{6}M{7}; fragmented MP4; out {8}" -f `
+Write-Host ("Fisheye v360: {0} {1}x{2} -> eye {3}; mezzanine={4} preset={5} gq={6} VBR ~{7}M{8}; fragmented MP4; out {9}" -f `
     $layout, $settings.SbsWidth, $settings.SbsHeight, $settings.EyeSize, `
-    $FisheyeQsvPreset, $GlobalQuality, $mbps, $fpsNote, $outFile, $videoEncoder)
+    $videoEncoder, $FisheyeQsvPreset, $GlobalQuality, $mbps, $fpsNote, $outFile)
 Write-Host ("Fisheye background: {0} ({1}, from {2})" -f $fisheyeBg.Name, $fisheyeBg.Css, $fisheyeBg.Source)
 
 $inv = [Globalization.CultureInfo]::InvariantCulture

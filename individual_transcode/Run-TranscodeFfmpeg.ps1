@@ -128,13 +128,13 @@
   See Resolve-FisheyeBackgroundColor.ps1.
 
 .PARAMETER SegmentVideoBitrateMbps
-  Flat / fisheye pass-2 segment encode CBR (av1_qsv). Default 0 = auto:
+  Flat / fisheye pass-2 segment encode CBR (encoder: Resolve-VideoEncoder.ps1). Default 0 = auto:
   LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS env, then the PC -> Quest LAN test the Quest control page
   runs at workflow start (%TEMP%\loopsegments-quest-lan-throughput.json, 80% of measured, 5-80, under
   12 h old; Get-QuestLanSegmentBitrate.ps1), then -SegmentVideoBitrateFallbackMbps (the hybrid batch's
-  own sidecar result), then lan_throughput / lan_recommended_segment_bitrate.json sidecars on
-  L:\pcld_ios_media (from Measure-LoopSegmentsLanThroughput.ps1), else 30M. Resolved on every run, so a
-  fisheye chase round (~1 min) picks up a PC -> Quest test made after the clip started.
+  own sidecar result), then lan_throughput / lan_recommended_segment_bitrate.json sidecars
+  under $env:PLAYLIST_MEDIA_ROOTS, else L:\pcld_ios_media (from Measure-LoopSegmentsLanThroughput.ps1),
+  else 30M. Resolved on every run, so a fisheye chase round (~1 min) picks up a PC -> Quest test made after the clip started.
 
 .PARAMETER SegmentVideoBitrateFallbackMbps
   Used only when there is no explicit value, no LOOP_SEGMENTS_SEGMENT_VIDEO_BITRATE_MBPS and no recent

@@ -3,8 +3,8 @@
 Page: individual_transcode/xr/xr-player.html + xr-app.js (this project's playlists). Engine:
 xr-components.js + aframe.min.js from the shared quest_tools repo (quest_tools/xr, the one editable copy;
 --engine-dir, else $QUEST_TOOLS_REPO, <ALL_SCRIPTS_ROOT>/quest_tools, a quest_tools folder next to any
-parent of this folder, then the recorded scripts root, then <any drive>:/all_scripts). Ported from ios_3d_loop_segments, where the
-iPhone app serves /xr. Here the media is the 3d_playlist_local
+parent of this folder, then the recorded scripts root, then <any drive>:/all_scripts).
+Ported from ios_3d_loop_segments, where the iPhone app serves /xr. Here the media is the 3d_playlist_local
 DLNA segment store (%APPDATA%\\3d_playlist_local\\{hybrid,fisheye,flat}\\3d_op_NN[_Suffix].mkv), the
 same files the subst M:\\m1_media\\3d_fullsbs_trans share shows to SKYBOX.
 

@@ -102,7 +102,7 @@ try {
     . (Join-Path $PSScriptRoot 'Resolve-AllScriptsRoot.ps1')
     $scriptsRoot = Resolve-AllScriptsRoot -StartPath $PSScriptRoot -NoRegister
     if ($scriptsRoot) { $qtCandidates += (Join-Path $scriptsRoot 'quest_tools') }
-    $questTools = @($qtCandidates) |
+    $questTools = $qtCandidates |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath (Join-Path $_ 'QuestTools.ps1') -PathType Leaf) } |
         Select-Object -First 1
     if (-not $questTools) {

@@ -143,15 +143,16 @@ function Restore-PlaylistPhoneLanPage {
 # open tab on this origin reused), then isSecureContext read and, when false, the origin added to
 # chrome://flags (Quest Browser restarts) and the page opened again. The flags helper tab uses this
 # server's /xr-assets/lsclean (a small 404 page, no login). That restart drops every tab: Open-QuestPage
-# brings the control page back, Restore-PlaylistPhoneLanPage the phone LAN page.
+# brings the control page back, Restore-PlaylistPhoneLanPage the phone LAN page. The control page ends
+# up in front, or with -KeepInFront this one.
 function Open-PlaylistXrOn {
-    param([string] $DeviceSerial, [string] $HostName, [switch] $KeepInFront)   # else the control page ends up in front
+    param([string] $DeviceSerial, [string] $HostName, [switch] $KeepInFront)
     $origin = "http://${HostName}:$($xr.Port)"
     $url = "$origin/xr?mode=$mode"
     $ok = $false
     try {
-        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean" -KeepInFront:$KeepInFront `
-            -AfterRestart { param($d, $lost) Restore-PlaylistPhoneLanPage -LostUrls $lost })
+        $ok = [bool](Open-QuestPage -DeviceSerial $DeviceSerial -Url $url -Owner $script:PlaylistXrOwner -HelperUrl "$origin/xr-assets/lsclean" `
+            -KeepInFront:$KeepInFront -AfterRestart { param($d, $lost) Restore-PlaylistPhoneLanPage -LostUrls $lost })
     } catch {
         Write-QuestLog "Playlist XR: $($_.Exception.Message)"
     }

@@ -222,8 +222,9 @@ if ($CompanionLanPage) {
     Remove-Item -LiteralPath $lanStatus -Force -ErrorAction SilentlyContinue
     Write-QuestLog "Playlist session: phone LAN page - opening $LanUrl on the headset (waits up to $wait min)."
     # Watch-LoopSegmentsQuestLanTab.ps1 -Once = the companion's Open on Quest: the control page tab
-    # first, then the phone page signed in, then the control page in front again; flag fix and Keep Alive +60 min as there. No
-    # -HotspotScreenFirst: turning the hotspot on is left to the session's own hotspot step (off by default).
+    # first, then the phone page signed in, then the control page in front again; flag fix and Keep
+    # Alive +60 min as there.
+    # No -HotspotScreenFirst: turning the hotspot on is left to the session's own hotspot step (off by default).
     # -ResetPhoneWifi: as the button, when the open fails and the Quest gets no answer from the phone, the
     # phone switches its Wi-Fi off and on and the page is opened once more (questPhoneWifiReset=false: off).
     $p = Start-QuestHiddenProcess -Pwsh (Get-QuestPwshExe) -Script $watch -Arguments @('-Url', $LanUrl, '-Once', '-ResetPhoneWifi',

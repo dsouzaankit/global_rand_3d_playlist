@@ -1998,8 +1998,10 @@ function Resolve-FfmpegExecutable {
     }
     # Fallback: StreamTo3D's bundled ffmpeg. Its folder name carries the version
     # (ffmpeg-9.0.2-essentials_build), so a StreamTo3D update leaves a stale PATH entry.
-    $st3dRoots = @($env:STREAMTO3D_ROOT) + @(@($env:ProgramFiles, ${env:ProgramFiles(x86)}) |
-        Where-Object { $_ } | ForEach-Object { [System.IO.Path]::Combine($_, 'StreamTo3D') })
+    $st3dRoots = @(
+        $env:STREAMTO3D_ROOT
+        foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) { if ($pf) { [System.IO.Path]::Combine($pf, 'StreamTo3D') } }
+    )
     foreach ($st3dRoot in $st3dRoots) {
         if ([string]::IsNullOrWhiteSpace($st3dRoot)) { continue }
         $toolsDir = [System.IO.Path]::Combine($st3dRoot, 'tools', 'FFmpeg')
