@@ -238,7 +238,7 @@ if ($CompanionLanPage) {
     $word = if ($gone) { 'cancelled' } else { @{ 0 = 'opened'; 1 = 'unreachable' }[$code] }
     if (-not $word) { $word = 'failed' }
     & $setStatus $word
-    $res = @{ opened = 'opened'; unreachable = 'headset not awake / not on adb in time'; cancelled = 'workflow ended first' }[$word]
+    $res = @{ opened = 'opened'; unreachable = 'headset not awake / not on adb or Wi-Fi in time'; cancelled = 'workflow ended first' }[$word]
     if (-not $res) { $res = "failed (exit $code; see the Loop Segments lines above)" }
     Write-QuestLog "Playlist session: phone LAN page - $res."
     exit 0

@@ -213,7 +213,7 @@ if (-not $script:Adb) {
 }
 # quest_tools' Wait-QuestHeadsetAwake: until the workflow ends; only reads adb devices (-NoConnect:
 # finding the headset is left to the session's keep-awake helper).
-$w = Wait-QuestHeadsetAwake -ParentPid $WorkflowPid -PollSeconds $PollSeconds -Label 'Playlist XR: ' -NoConnect `
+$w = Wait-QuestHeadsetAwake -ParentPid $WorkflowPid -PollSeconds $PollSeconds -Label 'Playlist XR: ' -NoConnect -NeedWifi `
     -ReadyLabel 'control page still opening' -Ready {
         if (-not $ControlPageStatusFile) { return $true }
         $s = ''
