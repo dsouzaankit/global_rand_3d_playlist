@@ -89,7 +89,14 @@ python .\purge_old_data.py
 #       2K < ref <= sbsContentCheckMaxReferencePx (default 3840 = 4K, 0 = off): the picture decides -
 #       left/right and top/bottom halves compared with SSIM (128x72, ~6 s from 40% in); best >=
 #       sbsContentMinSsim (default 0.75) -> 3D -> asis, else 2D -> flat/fisheye by bitrate; check fails -> asis
-#     flat when: (<4 Mbps AND not hevc/av1) OR (<2 Mbps AND hevc/av1); otherwise fisheye
+#     flat when: (<5 Mbps AND not hevc/av1) OR (<2.5 Mbps AND hevc/av1); otherwise fisheye
+#         These only pick the projection; they are not a quality bar. Source bitrate to aim for so 2D->3D shows little
+#         pixelation in the headset (rules of thumb, not measured here; 24-30 fps, H.264 | HEVC/AV1):
+#           720p 4-5 | 2.5-3 Mbps, 1080p 8 | 4-5 Mbps, 1440p 14-16 | 8-10 Mbps, 4K 35-40 | 18-25 Mbps
+#         About 50% more for 50/60 fps, and again for grain, dark scenes or fast motion. A higher segment bitrate does not
+#         remove blocks already in the source, nor does a high-bitrate re-encode of a poor original.
+#         Clips between the threshold and these numbers go to fisheye: if they look blocky there, raise
+#         flatNonHevcAv1MaxKbps (e.g. 6000-8000) so they go to flat.
 #   Per clip: if already-3D (Test-Skip3dFormattedMediaName / Test-RandSkipStreamTo3DMediaName)
 #     -> Run-SegmentCopyAsIs (-c copy -re) into ...\hybrid\ (Get-AsIsDlnaSegmentSuffix). As-is remux
 #     ignores encode bitrate / -maxrate caps; -BatchTimeoutSec still applies. Else:

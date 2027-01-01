@@ -1,7 +1,7 @@
 {
   "asisAboveReferencePx": 2048,
-  "flatNonHevcAv1MaxKbps": 4000,
-  "flatHevcAv1MaxKbps": 2000,
+  "flatNonHevcAv1MaxKbps": 5000,
+  "flatHevcAv1MaxKbps": 2500,
   "defaultKindWhenBitrateUnknown": "fisheye",
   "asisSegmentSuffix": "LR_180",
   "sbsContentCheckMaxReferencePx": 3840,

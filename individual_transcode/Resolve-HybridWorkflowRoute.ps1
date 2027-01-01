@@ -11,8 +11,8 @@
   and top/bottom halves are compared with SSIM over ~6 s from 40% into the clip; best >=
   sbsContentMinSsim (default 0.75) = 3D -> as-is, else 2D -> bitrate route below. If the check
   cannot run the clip stays as-is. Above that bound: as-is without a check.
-  Else flat when bitrate below flatNonHevcAv1MaxKbps (default 4000) for non-HEVC/AV1,
-  or below flatHevcAv1MaxKbps (default 2000) for HEVC/AV1.
+  Else flat when bitrate below flatNonHevcAv1MaxKbps (default 5000) for non-HEVC/AV1,
+  or below flatHevcAv1MaxKbps (default 2500) for HEVC/AV1.
   Otherwise fisheye. If bitrate cannot be probed: defaultKindWhenBitrateUnknown (default fisheye).
   As-is Skybox token: asisSegmentSuffix (default LR_180).
 
@@ -22,8 +22,8 @@
 . (Join-Path $PSScriptRoot 'StreamTo3DGuiTemplate.ps1')
 
 $script:HybridAsisAboveReferencePxDefault = 2048
-$script:HybridFlatNonHevcAv1MaxKbpsDefault = 4000
-$script:HybridFlatHevcAv1MaxKbpsDefault = 2000
+$script:HybridFlatNonHevcAv1MaxKbpsDefault = 5000
+$script:HybridFlatHevcAv1MaxKbpsDefault = 2500
 $script:HybridDefaultKindWhenBitrateUnknownDefault = 'fisheye'
 $script:HybridAsisSegmentSuffixDefault = 'LR_180'
 $script:HybridSbsContentCheckMaxReferencePxDefault = 3840

@@ -1377,7 +1377,7 @@ try {
     } else {
         # Flat DLNA path always uses segment_wrap 2 (3d_op_00/01). Pace to ~1x so slots rotate on
         # wall-clock minutes during viewing. Height/bitrate probes only log; do not gate pacing.
-        # Hybrid flat band is <4 Mbps non-hevc (and often 1080p + >=2.5 Mbps), which previously
+        # Hybrid flat band is <5 Mbps non-hevc (and often 1080p + >=2.5 Mbps), which previously
         # skipped readrate and thrashed wrap-2 leaves at encode speed (~6x).
         $vidHeight = Get-VideoStreamHeight -MediaPath $probePath -FfprobeExe $ffprobeExe
         if ($null -ne $vidHeight) {
